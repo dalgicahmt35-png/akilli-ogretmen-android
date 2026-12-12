@@ -27,6 +27,7 @@ private data class AppModule(val title: String, val description: String, val fie
 
 private val teacherModules = listOf(
     AppModule("Öğrenciler ve veliler", "Öğrenci profilleri, sınıf/branş bilgisi, veli eşleştirme ve özel notlar.", listOf("Öğrenci adı", "E-posta", "Sınıf", "Öğretim yılı", "Geçici şifre")),
+    AppModule("Veli hesabı oluştur", "Mevcut öğrencinin velisini davet et; veli ilk girişte eğitim verisi erişimini onaylar.", listOf("Öğrenci ID", "Veli adı", "Veli e-posta", "Veli geçici şifresi", "Yakınlık")),
     AppModule("Ders takvimi", "Haftalık/aylık ders planı, çevrim içi veya yüz yüze ders, erteleme ve telafi.", listOf("Ders başlığı", "Öğrenci", "Tarih ve saat", "Süre (dakika)", "Ders yeri veya bağlantı")),
     AppModule("Katılım ve ders notları", "Katıldı, gelmedi, geç kaldı veya mazeretli kaydı; işlenen konular.", listOf("Öğrenci", "Ders tarihi", "Katılım durumu", "İşlenen konu", "Öğretmen notu")),
     AppModule("Ödev ve dosya gönderimi", "PDF, Word ve fotoğraf ödevi; öğrenci çözümü ve öğretmen geri bildirimi.", listOf("Ödev başlığı", "Ders/konu", "Açıklama", "Son teslim tarihi", "Öğrenci veya grup")),
@@ -274,6 +275,24 @@ private fun ModuleDetail(module: AppModule, role: UserRole) {
                         resultMessage = ""
                         scope.launch {
                             val result = ApiClient.createStudent(name, email, grade, year, tempPassword)
+                            busy = false
+                            resultMessage = result.message
+                            saved = result.ok
+                        }
+                    }
+                } else if (module.title == "Veli hesabı oluştur" && role == UserRole.TEACHER) {
+                    val studentId = values["Öğrenci ID"].orEmpty()
+                    val name = values["Veli adı"].orEmpty()
+                    val email = values["Veli e-posta"].orEmpty()
+                    val tempPassword = values["Veli geçici şifresi"].orEmpty()
+                    val relationship = values["Yakınlık"].orEmpty().ifBlank { "Veli" }
+                    if (studentId.isBlank() || name.isBlank() || email.isBlank() || tempPassword.length < 10) {
+                        resultMessage = "Öğrenci ID, veli adı, e-posta ve en az 10 karakterli geçici şifre girin."
+                    } else {
+                        busy = true
+                        resultMessage = ""
+                        scope.launch {
+                            val result = ApiClient.createGuardian(studentId, name, email, tempPassword, relationship)
                             busy = false
                             resultMessage = result.message
                             saved = result.ok
