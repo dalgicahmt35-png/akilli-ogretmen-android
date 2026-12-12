@@ -233,7 +233,7 @@ private fun ModuleDetail(module: AppModule, role: UserRole) {
                 val array = JSONArray(raw)
                 studentsList = (0 until array.length()).joinToString("\n") { index ->
                     val student = array.getJSONObject(index)
-                    "${student.optString("display_name")} • Sınıf: ${student.optString("grade_level", "-")} • ${student.optString("email")}"
+                    "${student.optString("display_name")} • Sınıf: ${student.optString("grade_level", "-")} • ${student.optString("email")} • ID: ${student.optString("id")}"
                 }.ifBlank { "Henüz öğrenci kaydı yok." }
             }.onFailure { studentsList = "Öğrenci listesi alınamadı. Sunucu bağlantısını kontrol edin." }
         }
