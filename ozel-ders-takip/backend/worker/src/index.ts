@@ -100,9 +100,11 @@ export default {
     const exists=await env.DB.prepare("SELECT 1 FROM users WHERE email=?").bind(email).first();
     if(exists) return err("Bu e-posta zaten kayıtlı.",409);
     const uid=id(), salt=crypto.getRandomValues(new Uint8Array(16)), hash=await passwordHash(password,salt);
-    await env.DB.prepare("INSERT INTO users(id,email,display_name,role,password_salt,password_hash) VALUES(?,?,?,'teacher',?,?)")
-      .bind(uid,email,name,b64u(salt),hash).run();
-    await env.DB.prepare("INSERT INTO teacher_profiles(user_id) VALUES(?)").bind(uid).run();
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO users(id,email,display_name,role,password_salt,password_hash) VALUES(?,?,?,'teacher',?,?)")
+        .bind(uid,email,name,b64u(salt),hash),
+      env.DB.prepare("INSERT INTO teacher_profiles(user_id) VALUES(?)").bind(uid)
+    ]);
     const token=await sign({sub:uid,role:"teacher",exp:Math.floor(Date.now()/1000)+3600,iss:"ozel-ders-takip"},env.JWT_SECRET);
     response=json({ token, expires_in:3600, user:{id:uid,email,display_name:name,role:"teacher"} },201);
    }
@@ -529,6 +531,13 @@ export default {
    }
    Object.entries(headers).forEach(([k,v])=>response.headers.set(k,v));
    return response;
-  } catch (e) { console.error("request failed",e); return err("Sunucu işlemi tamamlayamadı.",500); }
+  } catch (e) {
+    console.error("request failed", { path, error: e instanceof Error ? e.message : String(e) });
+    if (path === "/api/v1/auth/register") {
+      const detail = e instanceof Error ? e.message.slice(0,180) : "Bilinmeyen sunucu hatası";
+      return err("Kayıt sırasında sunucu hatası: " + detail,500);
+    }
+    return err("Sunucu işlemi tamamlayamadı.",500);
+  }
  }
 };
