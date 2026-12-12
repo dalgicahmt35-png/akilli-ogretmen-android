@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 
 private enum class UserRole(val title: String, val subtitle: String, val apiRole: String) {
     TEACHER("Öğretmen", "Öğrencileri ve tüm eğitim sürecini yönet", "teacher"),
@@ -223,10 +224,26 @@ private fun ModuleDetail(module: AppModule, role: UserRole) {
     var saved by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var resultMessage by remember { mutableStateOf("") }
+    var studentsList by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    LaunchedEffect(module.title) {
+        if (module.title == "Öğrenciler ve veliler" && role == UserRole.TEACHER) {
+            ApiClient.get("api/v1/students").onSuccess { raw ->
+                val array = JSONArray(raw)
+                studentsList = (0 until array.length()).joinToString("\n") { index ->
+                    val student = array.getJSONObject(index)
+                    "${student.optString("display_name")} • Sınıf: ${student.optString("grade_level", "-")} • ${student.optString("email")}"
+                }.ifBlank { "Henüz öğrenci kaydı yok." }
+            }.onFailure { studentsList = "Öğrenci listesi alınamadı. Sunucu bağlantısını kontrol edin." }
+        }
+    }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 28.dp)) {
         item {
             Text(module.description, style = MaterialTheme.typography.bodyLarge)
+            if (module.title == "Öğrenciler ve veliler" && role == UserRole.TEACHER) {
+                Text("Kayıtlı öğrenciler", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(studentsList.ifBlank { "Öğrenci listesi yükleniyor..." }, style = MaterialTheme.typography.bodySmall)
+            }
             Text("Bilgi alanları", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         }
         items(module.fields) { field ->
