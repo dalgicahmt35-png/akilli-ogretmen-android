@@ -23,7 +23,7 @@ export default {
     }
 
     if (request.method !== "POST") return json({ error: "Only POST is allowed." }, 405);
-    if (!env.OPENAI_API_KEY) return json({ error: "Server API key is not configured." }, 503);
+    if (!env.OPENAI_API_KEY) return json({ error: "Server API key is not configured." }, 503);\n    if (!env.APP_ACCESS_TOKEN) return json({ error: "App access token is not configured on the server." }, 503);\n    if (request.headers.get("X-App-Token") !== env.APP_ACCESS_TOKEN) return json({ error: "Unauthorized app access." }, 401);
 
     try {
       const raw = await request.text();
