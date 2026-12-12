@@ -73,6 +73,7 @@ async function canSeeStudent(env: Env, user: User, student: string) {
 }
 async function requireRole(user: User, role: Role) { return user.role === role; }
 function cleanText(v: unknown, max = 500) { return typeof v === "string" ? v.trim().slice(0,max) : ""; }
+const csvCell = (value: unknown) => '"' + String(value ?? "").replace(/"/g, '""') + '"';
 
 export default {
  async fetch(request: Request, env: Env): Promise<Response> {
@@ -413,6 +414,21 @@ export default {
        .bind(aid,u.id,title,cleanText(b.description,3000),subject,topic,cleanText(b.due_at,40)||null).run();
       await env.DB.batch(students.map(sid=>env.DB.prepare("INSERT INTO assignment_recipients(assignment_id,student_id) VALUES(?,?)").bind(aid,sid)));
       response=json({id:aid,status:"published",recipients:students.length},201);
+    }
+    else if(path.startsWith("/api/v1/reports/students/") && request.method==="GET") {
+      const sid=path.split("/")[5];
+      if(!sid||!await canSeeStudent(env,u,sid)) return err("Öğrenci erişimi yok.",403);
+      const [questions,exams,topics]=await Promise.all([
+       env.DB.prepare("SELECT log_date,subject_id,topic,target,correct,wrong,blank FROM daily_question_logs WHERE student_id=? ORDER BY log_date DESC").bind(sid).all<any>(),
+       env.DB.prepare("SELECT e.title,e.exam_date,r.subject_id,r.correct,r.wrong,r.blank,r.score FROM exam_results r JOIN exams e ON e.id=r.exam_id WHERE r.student_id=? ORDER BY e.exam_date DESC").bind(sid).all<any>(),
+       env.DB.prepare("SELECT subject_id,topic,mastery_percent,status FROM topic_mastery WHERE student_id=? ORDER BY subject_id,topic").bind(sid).all<any>()
+      ]);
+      const rows=[["Kayıt türü","Tarih/Sınav","Ders","Konu","Hedef","Doğru","Yanlış","Boş","Puan/Durum"]];
+      for(const q of questions.results) rows.push(["Soru",q.log_date,q.subject_id,q.topic,q.target,q.correct,q.wrong,q.blank,""]);
+      for(const e of exams.results) rows.push(["Sınav",e.title+" ("+e.exam_date+")",e.subject_id,"","",e.correct,e.wrong,e.blank,e.score]);
+      for(const t of topics.results) rows.push(["Konu", "",t.subject_id,t.topic,"","","","",String(t.mastery_percent)+"% "+t.status]);
+      const content="\\uFEFF"+rows.map(row=>row.map(csvCell).join(",")).join("\\r\\n");
+      return new Response(content,{headers:{"content-type":"text/csv; charset=utf-8","content-disposition":'attachment; filename="ogrenci-gelisim-raporu.csv"',"cache-control":"private, no-store",...headers}});
     }
     else if(path==="/api/v1/question-logs" && request.method==="POST") {
       const b=await body(request); if(!b) return err("Geçersiz istek gövdesi");
