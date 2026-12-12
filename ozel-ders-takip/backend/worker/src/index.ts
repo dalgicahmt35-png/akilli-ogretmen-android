@@ -40,7 +40,7 @@ async function verify(token: string, secret: string): Promise<Claims | null> {
 }
 function cors(request: Request, env: Env) {
   const origin = request.headers.get("Origin") || "";
-  const allowed = env.APP_ORIGIN && origin === env.APP_ORIGIN ? origin : "null";
+  const allowed = env.APP_ORIGIN === "*" ? "*" : (env.APP_ORIGIN && origin === env.APP_ORIGIN ? origin : "null");
   return {
     "access-control-allow-origin": allowed,
     "access-control-allow-methods": "GET,POST,PATCH,DELETE,OPTIONS",
