@@ -2,67 +2,67 @@
 
 Türkçe, öğrenci seviyesine göre açıklama yapan ödev yardımcısı.
 
-## Android uygulamasındaki özellikler
+## Uygulama özellikleri
 
-- Kamerayla ödev fotoğrafı çekme.
-- Galeriden fotoğraf seçme, önizleme, değiştirme ve kaldırma.
-- 1–12. sınıf seviyesi seçimi.
-- Matematik, Türkçe, Fen, İngilizce, Sosyal ve Diğer dersleri.
-- Adım adım öğrenme, konu açıklama ve benzer soru çözme modları.
-- Öğrencinin takıldığı yeri yazabileceği alan.
-- Fotoğrafı küçültüp JPEG olarak güvenli sunucuya gönderme.
-- Yapay zekâ yanıtını uygulama içinde gösterme.
-- Sunucu adresini ve uygulama erişim kodunu uygulama içinden kaydetme.
-- OpenAI API anahtarını APK içinde tutmama.
+- Kamerayla ödev fotoğrafı çekme veya galeriden seçme.
+- 1–12. sınıf seviyesi ve ders seçimi.
+- Adım adım öğrenme, konu açıklama ve benzer soru çözme.
+- Fotoğrafı sunucuya gönderip yapay zekâdan Türkçe açıklama alma.
 
-## Yapay zekâ bağlantısını etkinleştirme
+## Ücretsiz yapay zekâ bağlantısını kurma
 
-**Önemli:** Android uygulaması tek başına fotoğrafı analiz etmez. Önce Cloudflare Worker sunucusu kurulmalı ve iki gizli değer tanımlanmalıdır. Bu kurulum yapılmadıysa uygulamanın sunucu adresi ve erişim kodu istemesi normaldir; fotoğraf analizi başlamaz.
+Bu sürüm, OpenAI yerine Google Gemini API kullanır. Varsayılan model `gemini-2.5-flash-lite` modelidir. Google'ın fiyatlandırma sayfasında bu model için ücretsiz katman gösterilmektedir; ücretsiz kullanım kota ve hız sınırlarına tabidir, sürekli/sınırsız kullanım garantisi yoktur. Ücretsiz katmanda gönderilen içerikler Google ürünlerini geliştirmek için kullanılabilir. Hassas veya kişisel bilgi içeren fotoğrafları göndermeyin.
 
-### 1. Cloudflare Worker oluştur
+### 1. Google Gemini API anahtarı al
 
-1. Cloudflare hesabına gir ve **Workers & Pages** bölümünü aç.
-2. Yeni bir Worker oluştur.
+1. [Google AI Studio](https://aistudio.google.com/app/apikey) sayfasını aç.
+2. Google hesabınla giriş yap.
+3. API key oluştur.
+4. Anahtarı kimseyle paylaşma; uygulamaya veya GitHub'a yazma.
+
+### 2. Ücretsiz Cloudflare Worker oluştur
+
+1. [Cloudflare kayıt sayfasından](https://dash.cloudflare.com/sign-up) ücretsiz hesap oluştur veya giriş yap.
+2. **Workers & Pages** bölümünden yeni bir Worker oluştur.
 3. Bu depodaki `backend/worker.js` dosyasının tamamını Worker kod editörüne yapıştır.
 4. **Deploy** düğmesine bas.
+5. Worker'ın verdiği HTTPS adresini kopyala (ör. `https://....workers.dev`).
 
-### 2. İki Secret tanımla
+### 3. Worker gizli değerlerini tanımla
 
-Worker'ın **Settings → Variables and Secrets** bölümünde aşağıdaki iki değeri ayrı ayrı **Secret** türünde ekle:
+Worker sayfasında **Settings → Variables and Secrets** bölümüne gir. İki değeri de **Secret** türünde ekle:
 
-- `OPENAI_API_KEY`: OpenAI platformundan alınan API anahtarı. Bu anahtarı uygulamaya veya GitHub'a yazma.
-- `APP_ACCESS_TOKEN`: Kendin oluşturacağın uzun ve tahmin edilmesi zor bir erişim kodu. Örneğin en az 32 karakterlik rastgele harf ve rakam kullan. Bu kodu yalnızca Cloudflare Worker Secret alanına ve kendi uygulamandaki erişim kodu alanına gir.
+- `GEMINI_API_KEY`: Google AI Studio'dan aldığın anahtar.
+- `APP_ACCESS_TOKEN`: Kendin oluşturacağın, en az 32 karakterlik tahmin edilmesi zor bir erişim kodu.
 
-İki Secret eklendikten sonra Worker'ı yeniden Deploy et. OpenAI API kullanımı ücretli olabilir; API hesabında faturalandırma ve kullanım limitlerini kontrol et.
+Kaydet ve Worker'ı yeniden Deploy et. Google AI Studio ücretsiz katmanının geçerli kota ve şartları için [resmî fiyatlandırma sayfasını](https://ai.google.dev/gemini-api/docs/pricing) kontrol et.
 
-### 3. Uygulamaya sunucu bilgilerini gir
+### 4. Uygulamaya bağla
 
-1. Worker'ın **HTTPS** adresini kopyala. Genellikle `https://....workers.dev` biçimindedir.
-2. Akıllı Öğretmen uygulamasında **Yapay zekâ bağlantı ayarları** bölümünü aç.
-3. **Güvenli sunucu adresi** alanına Worker'ın HTTPS adresini yapıştır.
-4. **Uygulama erişim kodu** alanına, Cloudflare'da `APP_ACCESS_TOKEN` için belirlediğin kodun aynısını gir.
-5. Ödev fotoğrafını ekleyip **Öğrenmeye başla** düğmesine bas.
+1. Akıllı Öğretmen uygulamasında **Yapay zekâ bağlantı ayarları** bölümünü aç.
+2. **Güvenli sunucu adresi** alanına Cloudflare'ın verdiği HTTPS adresini yapıştır.
+3. **Uygulama erişim kodu** alanına Cloudflare'da `APP_ACCESS_TOKEN` için belirlediğin kodun aynısını gir.
+4. Fotoğrafı ekleyip **Öğrenmeye başla** düğmesine bas.
 
-**İki bilgi birbiriyle eşleşmelidir:** Uygulamadaki erişim kodu, Cloudflare'daki `APP_ACCESS_TOKEN` Secret değerinin aynısı olmalıdır. Yanlış veya eksik kodda sunucu isteği reddeder. Worker kodu istekleri POST olarak kabul eder; adresin sonuna özel bir yol eklemek zorunlu değildir.
+Adresin sonuna `/analyze` ekleme; Worker kök adresinden POST isteği kabul eder.
 
-## Güvenlik ve gizlilik
+## Güvenlik ve sınırlar
 
-- OpenAI API anahtarını uygulamaya, GitHub'a veya sohbete yazma.
-- Uygulamadaki erişim kodu, APK'dan çıkarılabileceği için tek başına güçlü kimlik doğrulama sayılmaz. Gerçek kullanımdan önce Cloudflare tarafında hız sınırlaması ve kötüye kullanım koruması eklenmelidir.
-- Çocukların fotoğraflarında isim, okul, adres gibi kişisel bilgileri kadrajdan çıkarmak en güvenlisidir.
-- Sunucu bağlantısı HTTPS olmalıdır.
+- Google API anahtarını uygulamaya, GitHub'a veya sohbete yazma; yalnızca Cloudflare Secret olarak sakla.
+- Uygulamadaki erişim kodu APK'dan çıkarılabileceği için tek başına güçlü kimlik doğrulama değildir. Gerçek kullanımda Cloudflare tarafında hız sınırlaması ve kötüye kullanım koruması eklenmelidir.
+- Ücretsiz API kotası dolarsa Google geçici olarak istekleri sınırlandırabilir; bu durumda bir süre sonra tekrar denemek gerekir. Ücretli kullanıma otomatik geçiş yapma zorunluluğu yoktur; ücretli katmanı etkinleştirme.
+- Fotoğraflarda öğrenci adı, okul, adres gibi kişisel bilgileri kadrajdan çıkarmak en güvenlisidir.
 
 ## Şu anki sınır
 
-Bu depo Android uygulamasını ve sunucu tarafı bağlantı kodunu içerir. Cloudflare Worker'ın senin hesabında dağıtılması ve yukarıdaki iki Secret'ın eklenmesi henüz yapılmış değildir. Bu işlemler tamamlanmadan gerçek yapay zekâ analizi çalışmaz. API anahtarı veya hesap şifresi paylaşmana gerek yoktur.
+Kod Gemini API'ye geçecek şekilde hazırlanmıştır. Ancak senin Google AI Studio anahtarın ve Cloudflare hesabın olmadan Worker'ı senin hesabında dağıtamam. Bu iki ücretsiz hesap/kurulum tamamlanmadan fotoğraf analizi çalışmaz. Şifre veya API anahtarını sohbete gönderme.
 
 ## Derleme
 
-`main` dalına gönderilen her değişiklik GitHub Actions ile debug APK olarak derlenir. Başarılı derleme sonunda `akilli-ogretmen-debug-apk` adlı artifact, ilgili Actions çalışmasının Artifacts bölümünde görünür.
+`main` dalındaki değişiklikler GitHub Actions ile debug APK olarak derlenir. Başarılı derlemede `akilli-ogretmen-debug-apk` artifact'i ilgili Actions çalışmasının Artifacts bölümünde görünür.
 
 ## Teknoloji
 
 - Kotlin ve Jetpack Compose
-- Android Gradle Plugin
-- Cloudflare Workers (güvenli API aracısı)
-- OpenAI Chat Completions API (sunucu tarafı)
+- Cloudflare Workers
+- Google Gemini API (`gemini-2.5-flash-lite`)
