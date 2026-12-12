@@ -232,6 +232,24 @@ export default {
       if(!conversation||![conversation.teacher_id,conversation.student_id,conversation.parent_id].includes(u.id)) return err("Konuşmaya erişim yok.",403);
       const rows=await env.DB.prepare("SELECT id,sender_id,body,sent_at,read_at FROM messages WHERE conversation_id=? ORDER BY sent_at ASC LIMIT 300").bind(cid).all(); response=json(rows.results);
     }
+    else if(path==="/api/v1/announcements" && request.method==="GET") {
+      if(u.role==="teacher") {
+       const rows=await env.DB.prepare("SELECT * FROM announcements WHERE teacher_id=? ORDER BY published_at DESC").bind(u.id).all(); response=json(rows.results);
+      } else if(u.role==="student") {
+       const rows=await env.DB.prepare("SELECT a.* FROM announcements a JOIN teacher_students ts ON ts.teacher_user_id=a.teacher_id WHERE ts.student_user_id=? AND ts.status='active' ORDER BY a.published_at DESC").bind(u.id).all(); response=json(rows.results);
+      } else {
+       const rows=await env.DB.prepare("SELECT DISTINCT a.* FROM announcements a JOIN teacher_students ts ON ts.teacher_user_id=a.teacher_id JOIN guardian_student gs ON gs.student_user_id=ts.student_user_id WHERE gs.guardian_user_id=? AND gs.consent_status='granted' ORDER BY a.published_at DESC").bind(u.id).all(); response=json(rows.results);
+      }
+    }
+    else if(path==="/api/v1/notifications" && request.method==="POST" && u.role==="teacher") {
+      const b=await body(request); if(!b) return err("Geçersiz istek gövdesi");
+      const target=cleanText(b.user_id,64), type=cleanText(b.type,40)||"message", title=cleanText(b.title,150), content=cleanText(b.body,1000);
+      const allowed=await env.DB.prepare("SELECT 1 FROM teacher_students WHERE teacher_user_id=? AND student_user_id=? AND status='active' UNION SELECT 1 FROM guardian_student gs JOIN teacher_students ts ON ts.student_user_id=gs.student_user_id WHERE ts.teacher_user_id=? AND gs.guardian_user_id=? AND gs.consent_status='granted'")
+       .bind(u.id,target,u.id,target).first();
+      if(!allowed||!title||!content) return err("Bildirim hedefi veya içeriği geçersiz.",403);
+      const nid=id(); await env.DB.prepare("INSERT INTO notifications(id,user_id,type,title,body,deep_link) VALUES(?,?,?,?,?,?)")
+       .bind(nid,target,type,title,content,cleanText(b.deep_link,300)).run(); response=json({id:nid,queued:true},201);
+    }
     else if(path==="/api/v1/notifications" && request.method==="GET") {
       const rows=await env.DB.prepare("SELECT * FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 100").bind(u.id).all(); response=json(rows.results);
     }
