@@ -9,13 +9,14 @@
 ## Kurulum
 1. Cloudflare hesabında `ozel-ders-takip-db` adlı D1 veritabanı oluşturun.
 2. `ozel-ders-takip-private-files` adlı R2 bucket oluşturun. Public access açmayın.
-3. D1 database ID değerini wrangler.toml içindeki yer tutucuya yazın.
+3. D1 database ID değerini wrangler.toml içindeki `00000000-0000-0000-0000-000000000000` yer tutucusuyla değiştirin.
 4. APP_ORIGIN değerini gerçek uygulama web istemcisi alan adıyla değiştirin. Native Android için CORS origin davranışı cihaz ağ katmanına göre ayrıca test edilmelidir.
 5. Bu dizinde `npm install` çalıştırın.
 6. `npx wrangler secret put JWT_SECRET` ile gizli anahtar tanımlayın. Anahtarı Git'e veya sohbet mesajına koymayın.
 7. `npm run db:remote` ile migration uygulayın.
 8. `npm run deploy` ile Worker yayınlayın.
-9. /health endpoint'ini kontrol edin.
+9. `/health` endpoint'ini kontrol edin.
+10. GitHub deposunda Settings → Secrets and variables → Actions → Variables bölümüne `API_BASE_URL` adlı repository variable ekleyip Worker adresini (sonunda `/` olacak şekilde) yazın. Sonraki APK derlemesi bu adresi otomatik kullanır.
 
 ## Güvenlik
 - Öğretmen hesabı kayıt endpoint'i açıktır; öğrenci/veli hesapları yönetim davetiyle oluşturulacak şekilde genişletilmelidir.
