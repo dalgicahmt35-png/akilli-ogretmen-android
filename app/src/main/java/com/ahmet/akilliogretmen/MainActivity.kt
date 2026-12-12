@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import org.json.JSONObject
@@ -79,7 +80,7 @@ private fun HomeworkHomeScreen() {
     var selectedMode by remember { mutableStateOf("Adım adım öğren") }
     var gradeMenuExpanded by remember { mutableStateOf(false) }
     var settingsExpanded by remember { mutableStateOf(false) }
-    var serverUrl by remember { mutableStateOf(preferences.getString("server_url", "") ?: "") }
+    var serverUrl by remember { mutableStateOf(preferences.getString("server_url", "") ?: "") }\n    var accessToken by remember { mutableStateOf(preferences.getString("access_token", "") ?: "") }
     var statusMessage by remember { mutableStateOf("Ödevinin fotoğrafını çek veya galeriden seç.") }
     var analysisResult by remember { mutableStateOf("") }
     var isAnalyzing by remember { mutableStateOf(false) }
@@ -240,9 +241,9 @@ private fun HomeworkHomeScreen() {
             onClick = {
                 if (!hasPhoto && studentQuestion.isBlank()) {
                     statusMessage = "Devam etmek için fotoğraf ekle veya sorunu yaz."
-                } else if (serverUrl.isBlank()) {
+                } else if (serverUrl.isBlank() || accessToken.isBlank()) {
                     settingsExpanded = true
-                    statusMessage = "Yapay zekâ bağlantısı için önce güvenli sunucu adresi kurulmalı ve buraya girilmeli."
+                    statusMessage = "Yapay zekâ bağlantısı için sunucu adresi ve erişim kodu girilmeli."
                 } else {
                     isAnalyzing = true
                     analysisResult = ""
@@ -251,7 +252,7 @@ private fun HomeworkHomeScreen() {
                         context = context,
                         imageUri = homeworkUri,
                         bitmap = capturedPhoto,
-                        endpoint = serverUrl.trim(),
+                        endpoint = serverUrl.trim(),\n                        accessToken = accessToken.trim(),
                         grade = selectedGrade,
                         subject = selectedSubject,
                         question = studentQuestion,
@@ -340,7 +341,7 @@ private fun analyzeHomework(
                 connectTimeout = 20000
                 readTimeout = 90000
                 doOutput = true
-                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")\n                setRequestProperty("X-App-Token", accessToken)
             }
             connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
             val code = connection.responseCode
