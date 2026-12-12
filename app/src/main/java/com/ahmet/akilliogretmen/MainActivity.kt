@@ -82,7 +82,6 @@ private fun HomeworkHomeScreen() {
     var settingsExpanded by remember { mutableStateOf(false) }
     var serverUrl by remember { mutableStateOf(preferences.getString("server_url", "") ?: "") }
     var accessToken by remember { mutableStateOf(preferences.getString("access_token", "") ?: "") }
-    var accessToken by remember { mutableStateOf(preferences.getString("access_token", "") ?: "") }
     var statusMessage by remember { mutableStateOf("Ödevinin fotoğrafını çek veya galeriden seç.") }
     var analysisResult by remember { mutableStateOf("") }
     var isAnalyzing by remember { mutableStateOf(false) }
