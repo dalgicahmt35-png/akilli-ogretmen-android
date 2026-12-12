@@ -169,7 +169,7 @@ private fun MetricCard(label: String, value: String, detail: String) {
 @Composable
 private fun TeacherDashboard() {
     val students = listOf("Elif Yılmaz • 5. sınıf", "Mert Kaya • 6. sınıf", "Zeynep Demir • 4. sınıf")
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().heightIn(max = 620.dp)) {
         item { MetricCard("Aktif öğrenciler", "12", "Öğretmenin öğrenci listesi") }
         item { MetricCard("Bugün teslim bekleyen", "5", "Kontrol edilmesi gereken ödev") }
         item { Text("Öğrenciler", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
