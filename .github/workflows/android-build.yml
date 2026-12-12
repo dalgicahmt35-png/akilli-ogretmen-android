@@ -26,7 +26,7 @@ jobs:
           gradle-version: "8.9"
 
       - name: Validate AI worker JavaScript
-        run: node --check backend/worker.js
+        run: node --input-type=module --check < backend/worker.js
 
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
