@@ -1,0 +1,233 @@
+export interface Env {
+  DB: D1Database;
+  FILES: R2Bucket;
+  JWT_SECRET: string;
+  APP_ORIGIN?: string;
+}
+type Role = "teacher" | "student" | "parent";
+type User = { id: string; email: string; display_name: string; role: Role; active: number };
+type Claims = { sub: string; role: Role; exp: number; iss: "ozel-ders-takip" };
+const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), {
+  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
+});
+const err = (message: string, status = 400) => json({ error: message }, status);
+const b64u = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+const fromB64u = (s: string) => Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")), c => c.charCodeAt(0));
+const enc = new TextEncoder();
+async function passwordHash(password: string, salt: Uint8Array) {
+  const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name:"PBKDF2", salt, iterations: 310000, hash:"SHA-256" }, key, 256);
+  return b64u(new Uint8Array(bits));
+}
+async function sign(payload: Claims, secret: string) {
+  const head = b64u(enc.encode(JSON.stringify({ alg:"HS256", typ:"JWT" })));
+  const body = b64u(enc.encode(JSON.stringify(payload)));
+  const input = head + "." + body;
+  const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name:"HMAC", hash:"SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(input));
+  return input + "." + b64u(new Uint8Array(sig));
+}
+async function verify(token: string, secret: string): Promise<Claims | null> {
+  try {
+    const [h,p,s] = token.split(".");
+    if (!h || !p || !s) return null;
+    const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name:"HMAC", hash:"SHA-256" }, false, ["verify"]);
+    if (!await crypto.subtle.verify("HMAC", key, fromB64u(s), enc.encode(h+"."+p))) return null;
+    const claims = JSON.parse(new TextDecoder().decode(fromB64u(p))) as Claims;
+    if (claims.iss !== "ozel-ders-takip" || claims.exp < Math.floor(Date.now()/1000)) return null;
+    return claims;
+  } catch { return null; }
+}
+function cors(request: Request, env: Env) {
+  const origin = request.headers.get("Origin") || "";
+  const allowed = env.APP_ORIGIN && origin === env.APP_ORIGIN ? origin : "null";
+  return {
+    "access-control-allow-origin": allowed,
+    "access-control-allow-methods": "GET,POST,PATCH,DELETE,OPTIONS",
+    "access-control-allow-headers": "Authorization,Content-Type",
+    "vary": "Origin"
+  };
+}
+async function body(request: Request) {
+  try { return await request.json() as Record<string, unknown>; } catch { return null; }
+}
+async function auth(request: Request, env: Env): Promise<{ user: User; claims: Claims } | null> {
+  const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i,"");
+  if (!token) return null;
+  const claims = await verify(token, env.JWT_SECRET);
+  if (!claims) return null;
+  const user = await env.DB.prepare("SELECT id,email,display_name,role,active FROM users WHERE id=? AND active=1")
+    .bind(claims.sub).first<User>();
+  return user ? { user, claims } : null;
+}
+const id = () => crypto.randomUUID();
+async function teacherOwnsStudent(env: Env, teacher: string, student: string) {
+  return !!await env.DB.prepare("SELECT 1 FROM teacher_students WHERE teacher_user_id=? AND student_user_id=? AND status='active'")
+    .bind(teacher,student).first();
+}
+async function canSeeStudent(env: Env, user: User, student: string) {
+  if (user.role === "student") return user.id === student;
+  if (user.role === "teacher") return teacherOwnsStudent(env,user.id,student);
+  return !!await env.DB.prepare("SELECT 1 FROM guardian_student WHERE guardian_user_id=? AND student_user_id=? AND consent_status='granted'")
+    .bind(user.id,student).first();
+}
+async function requireRole(user: User, role: Role) { return user.role === role; }
+function cleanText(v: unknown, max = 500) { return typeof v === "string" ? v.trim().slice(0,max) : ""; }
+
+export default {
+ async fetch(request: Request, env: Env): Promise<Response> {
+  const headers = cors(request,env);
+  if (request.method === "OPTIONS") return new Response(null,{status:204,headers});
+  const url = new URL(request.url), path = url.pathname.replace(/\/$/,"") || "/";
+  try {
+   let response: Response;
+   if (path === "/health" && request.method === "GET") response = json({ ok:true, service:"ozel-ders-takip-api", version:1 });
+   else if (path === "/api/v1/auth/register" && request.method === "POST") {
+    const b=await body(request); if(!b) return err("Geçersiz istek gövdesi");
+    const email=cleanText(b.email,190).toLowerCase(), name=cleanText(b.display_name,100), password=typeof b.password==="string"?b.password:"";
+    if(!/^\S+@\S+\.\S+$/.test(email)||name.length<2||password.length<10) return err("Geçerli e-posta, ad ve en az 10 karakterli parola gerekli.");
+    const exists=await env.DB.prepare("SELECT 1 FROM users WHERE email=?").bind(email).first();
+    if(exists) return err("Bu e-posta zaten kayıtlı.",409);
+    const uid=id(), salt=crypto.getRandomValues(new Uint8Array(16)), hash=await passwordHash(password,salt);
+    await env.DB.prepare("INSERT INTO users(id,email,display_name,role,password_salt,password_hash) VALUES(?,?,?,'teacher',?,?)")
+      .bind(uid,email,name,b64u(salt),hash).run();
+    await env.DB.prepare("INSERT INTO teacher_profiles(user_id) VALUES(?)").bind(uid).run();
+    const token=await sign({sub:uid,role:"teacher",exp:Math.floor(Date.now()/1000)+3600,iss:"ozel-ders-takip"},env.JWT_SECRET);
+    response=json({ token, expires_in:3600, user:{id:uid,email,display_name:name,role:"teacher"} },201);
+   }
+   else if (path === "/api/v1/auth/login" && request.method === "POST") {
+    const b=await body(request); if(!b) return err("Geçersiz istek gövdesi");
+    const email=cleanText(b.email,190).toLowerCase(), password=typeof b.password==="string"?b.password:"";
+    const user=await env.DB.prepare("SELECT id,email,display_name,role,password_salt,password_hash,active FROM users WHERE email=?")
+      .bind(email).first<User & {password_salt:string;password_hash:string}>();
+    if(!user||!user.active||await passwordHash(password,fromB64u(user.password_salt))!==user.password_hash) return err("E-posta veya parola hatalı.",401);
+    const token=await sign({sub:user.id,role:user.role,exp:Math.floor(Date.now()/1000)+3600,iss:"ozel-ders-takip"},env.JWT_SECRET);
+    response=json({token,expires_in:3600,user:{id:user.id,email:user.email,display_name:user.display_name,role:user.role}});
+   }
+   else {
+    const session=await auth(request,env);
+    if(!session) return err("Oturum gerekli veya süresi dolmuş.",401);
+    const u=session.user;
+    if(path==="/api/v1/me" && request.method==="GET") response=json({id:u.id,email:u.email,display_name:u.display_name,role:u.role});
+    else if(path==="/api/v1/students" && request.method==="GET" && u.role==="teacher") {
+      const rows=await env.DB.prepare("SELECT u.id,u.email,u.display_name,sp.grade_level,sp.academic_year,ts.start_date FROM teacher_students ts JOIN users u ON u.id=ts.student_user_id LEFT JOIN student_profiles sp ON sp.user_id=u.id WHERE ts.teacher_user_id=? AND ts.status='active' ORDER BY u.display_name")
+        .bind(u.id).all(); response=json(rows.results);
+    }
+    else if(path==="/api/v1/students" && request.method==="POST" && u.role==="teacher") {
+      const b=await body(request); if(!b) return err("Geçersiz istek gövdesi");
+      const email=cleanText(b.email,190).toLowerCase(), name=cleanText(b.display_name,100), grade=Number(b.grade_level), year=cleanText(b.academic_year,20);
+      const password=typeof b.temporary_password==="string"?b.temporary_password:"";
+      if(!/^\S+@\S+\.\S+$/.test(email)||name.length<2||!Number.isInteger(grade)||grade<1||grade>12||!year||password.length<10) return err("Öğrenci e-postası, adı, 1-12 sınıfı, öğretim yılı ve en az 10 karakterli geçici parola gerekli.");
+      if(await env.DB.prepare("SELECT 1 FROM users WHERE email=?").bind(email).first()) return err("E-posta kullanımda.",409);
+      const sid=id(), salt=crypto.getRandomValues(new Uint8Array(16)), hash=await passwordHash(password,salt);
+      await env.DB.batch([
+       env.DB.prepare("INSERT INTO users(id,email,display_name,role,password_salt,password_hash) VALUES(?,?,?,'student',?,?)").bind(sid,email,name,b64u(salt),hash),
+       env.DB.prepare("INSERT INTO student_profiles(user_id,grade_level,academic_year) VALUES(?,?,?)").bind(sid,grade,year),
+       env.DB.prepare("INSERT INTO teacher_students(teacher_user_id,student_user_id,status,start_date) VALUES(?,?,'active',date('now'))").bind(u.id,sid)
+      ]);
+      response=json({id:sid,email,display_name:name,role:"student",grade_level:grade,academic_year:year},201);
+    }
+    else if(path==="/api/v1/lessons" && request.method==="GET") {
+      const studentId=url.searchParams.get("student_id");
+      if(u.role==="teacher") {
+       const rows=await env.DB.prepare("SELECT * FROM lesson_sessions WHERE teacher_id=? ORDER BY starts_at DESC LIMIT 200").bind(u.id).all();
+       response=json(studentId?rows.results.filter((x:any)=>x.student_id===studentId):rows.results);
+      } else {
+       const rows=await env.DB.prepare("SELECT * FROM lesson_sessions WHERE student_id=? ORDER BY starts_at DESC LIMIT 200").bind(u.id).all();
+       response=json(rows.results);
+      }
+    }
+    else if(path==="/api/v1/lessons" && request.method==="POST" && u.role==="teacher") {
+      const b=await body(request); if(!b) return err("Geçersiz istek gövdesi");
+      const sid=cleanText(b.student_id,64), subject=cleanText(b.subject_id,64), title=cleanText(b.title,150), start=cleanText(b.starts_at,40), end=cleanText(b.ends_at,40);
+      if(!await teacherOwnsStudent(env,u.id,sid)) return err("Bu öğrenciye erişim yetkiniz yok.",403);
+      if(!subject||!title||!start||!end||new Date(end)<=new Date(start)) return err("Ders bilgileri geçersiz.");
+      const lid=id();
+      await env.DB.prepare("INSERT INTO lesson_sessions(id,teacher_id,student_id,subject_id,title,starts_at,ends_at,delivery_mode,location_or_link) VALUES(?,?,?,?,?,?,?,?,?)")
+       .bind(lid,u.id,sid,subject,title,start,end,b.delivery_mode==="online"?"online":"in_person",cleanText(b.location_or_link,500)).run();
+      response=json({id:lid,status:"scheduled"},201);
+    }
+    else if(path==="/api/v1/assignments" && request.method==="GET") {
+      if(u.role==="teacher") {
+       const rows=await env.DB.prepare("SELECT * FROM assignments WHERE teacher_id=? ORDER BY created_at DESC LIMIT 200").bind(u.id).all(); response=json(rows.results);
+      } else {
+       const rows=await env.DB.prepare("SELECT a.* FROM assignments a JOIN assignment_recipients r ON r.assignment_id=a.id WHERE r.student_id=? AND a.status='published' ORDER BY a.created_at DESC").bind(u.id).all(); response=json(rows.results);
+      }
+    }
+    else if(path==="/api/v1/assignments" && request.method==="POST" && u.role==="teacher") {
+      const b=await body(request); if(!b) return err("Geçersiz istek gövdesi");
+      const title=cleanText(b.title,150), subject=cleanText(b.subject_id,64), topic=cleanText(b.topic,150), students=Array.isArray(b.student_ids)?b.student_ids.filter(x=>typeof x==="string") as string[]:[];
+      if(!title||!subject||!topic||!students.length) return err("Başlık, ders, konu ve en az bir öğrenci gerekli.");
+      for(const sid of students) if(!await teacherOwnsStudent(env,u.id,sid)) return err("Öğrenci ilişki kontrolü başarısız.",403);
+      const aid=id();
+      await env.DB.prepare("INSERT INTO assignments(id,teacher_id,title,description,subject_id,topic,due_at,status) VALUES(?,?,?,?,?,?,?,'published')")
+       .bind(aid,u.id,title,cleanText(b.description,3000),subject,topic,cleanText(b.due_at,40)||null).run();
+      await env.DB.batch(students.map(sid=>env.DB.prepare("INSERT INTO assignment_recipients(assignment_id,student_id) VALUES(?,?)").bind(aid,sid)));
+      response=json({id:aid,status:"published",recipients:students.length},201);
+    }
+    else if(path==="/api/v1/question-logs" && request.method==="POST") {
+      const b=await body(request); if(!b) return err("Geçersiz istek gövdesi");
+      const sid=u.role==="student"?u.id:cleanText(b.student_id,64);
+      if(!await canSeeStudent(env,u,sid)||u.role==="parent") return err("Öğrenci erişimi yok.",403);
+      const subject=cleanText(b.subject_id,64), topic=cleanText(b.topic,150), date=cleanText(b.log_date,10)||new Date().toISOString().slice(0,10);
+      const nums=["target","correct","wrong","blank"].map(k=>Number(b[k]??0));
+      if(!subject||!topic||nums.some(n=>!Number.isInteger(n)||n<0)) return err("Soru kayıt bilgileri geçersiz.");
+      const qid=id();
+      await env.DB.prepare("INSERT INTO daily_question_logs(id,student_id,log_date,subject_id,topic,target,correct,wrong,blank) VALUES(?,?,?,?,?,?,?,?,?)")
+       .bind(qid,sid,date,subject,topic,...nums).run();
+      response=json({id:qid,recorded:true},201);
+    }
+    else if(path==="/api/v1/students/progress" && request.method==="GET") {
+      const sid=url.searchParams.get("student_id") || (u.role==="student"?u.id:"");
+      if(!sid||!await canSeeStudent(env,u,sid)) return err("Öğrenci erişimi yok.",403);
+      const [questions,exams,topics,attendance]=await Promise.all([
+       env.DB.prepare("SELECT log_date,subject_id,topic,SUM(target) target,SUM(correct) correct,SUM(wrong) wrong,SUM(blank) blank FROM daily_question_logs WHERE student_id=? GROUP BY log_date,subject_id,topic ORDER BY log_date DESC LIMIT 90").bind(sid).all(),
+       env.DB.prepare("SELECT e.title,e.exam_date,r.subject_id,r.correct,r.wrong,r.blank,r.score FROM exam_results r JOIN exams e ON e.id=r.exam_id WHERE r.student_id=? ORDER BY e.exam_date DESC LIMIT 50").bind(sid).all(),
+       env.DB.prepare("SELECT subject_id,topic,mastery_percent,status FROM topic_mastery WHERE student_id=? ORDER BY mastery_percent ASC").bind(sid).all(),
+       env.DB.prepare("SELECT status,COUNT(*) count FROM attendance WHERE student_id=? GROUP BY status").bind(sid).all()
+      ]);
+      response=json({questions:questions.results,exams:exams.results,topics:topics.results,attendance:attendance.results});
+    }
+    else if(path==="/api/v1/messages" && request.method==="GET") {
+      const rows=await env.DB.prepare("SELECT m.* FROM messages m JOIN conversations c ON c.id=m.conversation_id WHERE c.teacher_id=? OR c.student_id=? OR c.parent_id=? ORDER BY m.sent_at DESC LIMIT 100")
+       .bind(u.id,u.id,u.id).all(); response=json(rows.results);
+    }
+    else if(path==="/api/v1/announcements" && request.method==="POST" && u.role==="teacher") {
+      const b=await body(request); if(!b) return err("Geçersiz istek gövdesi");
+      const title=cleanText(b.title,150), content=cleanText(b.body,4000); if(!title||!content) return err("Başlık ve duyuru metni gerekli.");
+      const aid=id(); await env.DB.prepare("INSERT INTO announcements(id,teacher_id,title,body) VALUES(?,?,?,?)").bind(aid,u.id,title,content).run();
+      response=json({id:aid,published:true},201);
+    }
+    else if(path==="/api/v1/files" && request.method==="POST") {
+      const purpose=url.searchParams.get("purpose")||"resource";
+      if(!["assignment","submission","resource","profile","branding","exam"].includes(purpose)) return err("Dosya amacı geçersiz.");
+      const name=cleanText(request.headers.get("x-file-name"),180)||"upload";
+      const type=request.headers.get("content-type")||"application/octet-stream";
+      if(!["application/pdf","application/msword","application/vnd.openxmlformats-officedocument.wordprocessingml.document","image/jpeg","image/png"].includes(type)) return err("Yalnızca PDF, Word, JPG ve PNG desteklenir.");
+      const data=await request.arrayBuffer(); if(data.byteLength<1||data.byteLength>15*1024*1024) return err("Dosya boş veya 15 MB sınırını aşıyor.");
+      const fid=id(), key="private/"+u.id+"/"+fid;
+      await env.FILES.put(key,data,{httpMetadata:{contentType:type}});
+      await env.DB.prepare("INSERT INTO file_assets(id,owner_id,storage_key,file_name,mime_type,size_bytes,purpose) VALUES(?,?,?,?,?,?,?)")
+       .bind(fid,u.id,key,name,type,data.byteLength,purpose).run();
+      response=json({id:fid,file_name:name,mime_type:type,size_bytes:data.byteLength},201);
+    }
+    else if(path.startsWith("/api/v1/files/") && request.method==="GET") {
+      const fid=path.split("/").pop()!;
+      const file=await env.DB.prepare("SELECT * FROM file_assets WHERE id=?").bind(fid).first<any>();
+      if(!file) return err("Dosya bulunamadı.",404);
+      let permitted=file.owner_id===u.id;
+      if(!permitted && u.role==="teacher") {
+       permitted=!!await env.DB.prepare("SELECT 1 FROM submissions s JOIN assignments a ON a.id=s.assignment_id WHERE s.file_id=? AND a.teacher_id=? UNION SELECT 1 FROM assignment_files af JOIN assignments a ON a.id=af.assignment_id WHERE af.file_id=? AND a.teacher_id=?")
+        .bind(fid,u.id,fid,u.id).first();
+      }
+      if(!permitted) return err("Dosyaya erişim yetkiniz yok.",403);
+      const object=await env.FILES.get(file.storage_key); if(!object) return err("Dosya içeriği bulunamadı.",404);
+      return new Response(object.body,{headers:{"content-type":file.mime_type,"content-disposition":'attachment; filename="'+String(file.file_name).replace(/["\r\n]/g,"")+'"',"cache-control":"private, no-store",...headers}});
+    }
+    else return err("Endpoint bulunamadı.",404);
+   }
+   Object.entries(headers).forEach(([k,v])=>response.headers.set(k,v));
+   return response;
+  } catch (e) { console.error("request failed",e); return err("Sunucu işlemi tamamlayamadı.",500); }
+ }
+};
