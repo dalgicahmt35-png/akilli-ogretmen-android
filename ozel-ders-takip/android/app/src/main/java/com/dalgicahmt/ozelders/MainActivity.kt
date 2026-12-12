@@ -118,34 +118,48 @@ private fun LoginScreen(role: UserRole, email: String, onEmail: (String) -> Unit
     password: String, onPassword: (String) -> Unit, onBack: () -> Unit, onLoginSuccess: () -> Unit) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
+    var registering by remember { mutableStateOf(false) }
+    var displayName by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     PageFrame {
         Text("← Rol seçimine dön", color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable { onBack() })
-        Text("${role.title} girişi", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text(if (registering) "Öğretmen hesabı oluştur" else "${role.title} girişi",
+            style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        if (registering) {
+            OutlinedTextField(displayName, { displayName = it }, modifier = Modifier.fillMaxWidth(),
+                label = { Text("Ad soyad") }, singleLine = true)
+        }
         OutlinedTextField(email, onEmail, modifier = Modifier.fillMaxWidth(), label = { Text("E-posta") }, singleLine = true)
-        OutlinedTextField(password, onPassword, modifier = Modifier.fillMaxWidth(), label = { Text("Şifre") }, singleLine = true)
+        OutlinedTextField(password, onPassword, modifier = Modifier.fillMaxWidth(),
+            label = { Text(if (registering) "Şifre (en az 10 karakter)" else "Şifre") }, singleLine = true)
         Button(
             onClick = {
                 busy = true
                 message = ""
                 scope.launch {
-                    val result = ApiClient.login(email, password)
+                    val result = if (registering) ApiClient.registerTeacher(displayName, email, password)
+                        else ApiClient.login(email, password)
                     busy = false
-                    if (result.ok && result.role == role.apiRole) {
-                        onLoginSuccess()
-                    } else {
+                    if (result.ok && result.role == role.apiRole) onLoginSuccess()
+                    else {
                         ApiClient.clearSession()
                         message = if (result.ok) "Bu hesap seçtiğiniz kullanıcı türüne ait değil." else result.message
                     }
                 }
             },
             modifier = Modifier.fillMaxWidth(),
-            enabled = email.isNotBlank() && password.isNotBlank() && !busy
+            enabled = email.isNotBlank() && password.isNotBlank() &&
+                (!registering || (role == UserRole.TEACHER && displayName.isNotBlank() && password.length >= 10)) && !busy
         ) {
-            Text(if (busy) "Bağlanıyor..." else "Güvenli giriş yap")
+            Text(if (busy) "İşleniyor..." else if (registering) "Öğretmen hesabını oluştur" else "Güvenli giriş yap")
+        }
+        if (role == UserRole.TEACHER) {
+            TextButton(onClick = { registering = !registering; message = "" }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (registering) "Zaten hesabım var – giriş yap" else "İlk kez kullanıyorum – öğretmen hesabı oluştur")
+            }
         }
         if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-        Text("Giriş, sunucu hesabı ve internet bağlantısı gerektirir. Öğretmen kaydı sunucu kurulumundan sonra açılacaktır.",
+        Text("Öğrenci ve veli hesapları öğretmenin davetiyle oluşturulur. Hesap işlemleri sunucu bağlantısı gerektirir.",
             style = MaterialTheme.typography.bodySmall)
     }
 }
