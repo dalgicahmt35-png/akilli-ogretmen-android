@@ -1,0 +1,27 @@
+name: Ozel Ders Takip Backend Check
+on:
+  push:
+    branches: [ozel-ders-takip]
+    paths:
+      - 'ozel-ders-takip/backend/**'
+      - '.github/workflows/ozel-ders-backend-ci.yml'
+  pull_request:
+    branches: [ozel-ders-takip]
+    paths:
+      - 'ozel-ders-takip/backend/**'
+      - '.github/workflows/ozel-ders-backend-ci.yml'
+jobs:
+  typecheck:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ozel-ders-takip/backend/worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ozel-ders-takip/backend/worker/package-lock.json
+      - run: npm install --no-audit --no-fund
+      - run: npm run typecheck
