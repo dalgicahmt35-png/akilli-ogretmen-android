@@ -266,7 +266,11 @@ export default {
        const rows=await env.DB.prepare("SELECT * FROM resources WHERE teacher_id=? ORDER BY created_at DESC").bind(u.id).all(); response=json(rows.results);
       } else if(u.role==="student") {
        const rows=await env.DB.prepare("SELECT r.* FROM resources r JOIN teacher_students ts ON ts.teacher_user_id=r.teacher_id WHERE ts.student_user_id=? AND ts.status='active' AND r.approval_status='approved'").bind(u.id).all(); response=json(rows.results);
-      } else response=json([]);
+      } else {
+       const sid=url.searchParams.get("student_id");
+       if(!sid||!await canSeeStudent(env,u,sid)) return err("Veli-öğrenci erişimi yok.",403);
+       const rows=await env.DB.prepare("SELECT r.* FROM resources r JOIN teacher_students ts ON ts.teacher_user_id=r.teacher_id WHERE ts.student_user_id=? AND ts.status='active' AND r.approval_status='approved'").bind(sid).all(); response=json(rows.results);
+      }
     }
     else if(path==="/api/v1/curriculum" && request.method==="GET") {
       const grade=Number(url.searchParams.get("grade_level")||0), subject=cleanText(url.searchParams.get("subject_id"),64), year=cleanText(url.searchParams.get("academic_year"),20);
@@ -358,8 +362,12 @@ export default {
       if(u.role==="teacher") {
        const rows=await env.DB.prepare("SELECT * FROM lesson_sessions WHERE teacher_id=? ORDER BY starts_at DESC LIMIT 200").bind(u.id).all();
        response=json(studentId?rows.results.filter((x:any)=>x.student_id===studentId):rows.results);
-      } else {
+      } else if(u.role==="student") {
        const rows=await env.DB.prepare("SELECT * FROM lesson_sessions WHERE student_id=? ORDER BY starts_at DESC LIMIT 200").bind(u.id).all();
+       response=json(rows.results);
+      } else {
+       if(!studentId||!await canSeeStudent(env,u,studentId)) return err("Veli-öğrenci erişimi yok.",403);
+       const rows=await env.DB.prepare("SELECT * FROM lesson_sessions WHERE student_id=? ORDER BY starts_at DESC LIMIT 200").bind(studentId).all();
        response=json(rows.results);
       }
     }
@@ -376,8 +384,12 @@ export default {
     else if(path==="/api/v1/assignments" && request.method==="GET") {
       if(u.role==="teacher") {
        const rows=await env.DB.prepare("SELECT * FROM assignments WHERE teacher_id=? ORDER BY created_at DESC LIMIT 200").bind(u.id).all(); response=json(rows.results);
-      } else {
+      } else if(u.role==="student") {
        const rows=await env.DB.prepare("SELECT a.* FROM assignments a JOIN assignment_recipients r ON r.assignment_id=a.id WHERE r.student_id=? AND a.status='published' ORDER BY a.created_at DESC").bind(u.id).all(); response=json(rows.results);
+      } else {
+       const sid=url.searchParams.get("student_id");
+       if(!sid||!await canSeeStudent(env,u,sid)) return err("Veli-öğrenci erişimi yok.",403);
+       const rows=await env.DB.prepare("SELECT a.* FROM assignments a JOIN assignment_recipients r ON r.assignment_id=a.id WHERE r.student_id=? AND a.status='published' ORDER BY a.created_at DESC").bind(sid).all(); response=json(rows.results);
       }
     }
     else if(path==="/api/v1/assignments" && request.method==="POST" && u.role==="teacher") {
@@ -427,6 +439,10 @@ export default {
     else if(path==="/api/v1/files" && request.method==="POST") {
       const purpose=url.searchParams.get("purpose")||"resource";
       if(!["assignment","submission","resource","profile","branding","exam"].includes(purpose)) return err("Dosya amacı geçersiz.");
+      const teacherPurposes=["assignment","resource","profile","branding","exam"];
+      const studentPurposes=["submission","profile"];
+      const parentPurposes=["profile"];
+      if((u.role==="teacher"&&!teacherPurposes.includes(purpose))||(u.role==="student"&&!studentPurposes.includes(purpose))||(u.role==="parent"&&!parentPurposes.includes(purpose))) return err("Bu dosya türünü yükleme yetkiniz yok.",403);
       const name=cleanText(request.headers.get("x-file-name"),180)||"upload";
       const type=request.headers.get("content-type")||"application/octet-stream";
       if(!["application/pdf","application/msword","application/vnd.openxmlformats-officedocument.wordprocessingml.document","image/jpeg","image/png"].includes(type)) return err("Yalnızca PDF, Word, JPG ve PNG desteklenir.");
