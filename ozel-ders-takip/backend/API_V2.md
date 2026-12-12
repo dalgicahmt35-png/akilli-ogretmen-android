@@ -6,6 +6,7 @@ Base path: `/api/v1`. JSON UTF-8. Tüm canlı trafik HTTPS üzerinden yapılmal�
 - POST /auth/register — öğretmen hesabı oluşturur.
 - POST /auth/login — öğretmen/öğrenci/veli girişi.
 - GET /me — geçerli oturumu döndürür.
+- POST /auth/change-password — giriş yapmış kullanıcının parolasını değiştirir.
 - GET /subjects — ders kataloğu.
 - GET/POST /students — öğretmen öğrenci listesi ve öğrenci hesabı oluşturma.
 - POST /students/{studentId}/guardians — veli hesabı/eşleştirmesi oluşturma.
