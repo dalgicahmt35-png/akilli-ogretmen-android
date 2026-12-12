@@ -56,6 +56,7 @@ private val studentModules = listOf(
 )
 
 private val parentModules = listOf(
+    AppModule("Veli veri erişim onayı", "Çocuğunuzun eğitim verilerinin görüntülenmesine izin verin veya verdiğiniz izni geri çekin.", listOf("Öğrenci ID", "Onay (evet/hayır)")),
     AppModule("Çocuğumun ders programı", "Ders tarihleri, saatleri, katılım ve değişiklikler.", listOf("Tarih aralığı")),
     AppModule("Ödev ve teslim durumu", "Verilen ödevler, teslim edilen dosyalar ve öğretmen geri bildirimi.", listOf("Ödev")),
     AppModule("Haftalık gelişim", "Soru hedefleri, doğru/yanlış/boş ve çalışma süresi.", listOf("Hafta")),
@@ -226,8 +227,18 @@ private fun ModuleDetail(module: AppModule, role: UserRole) {
     var busy by remember { mutableStateOf(false) }
     var resultMessage by remember { mutableStateOf("") }
     var studentsList by remember { mutableStateOf("") }
+    var childrenList by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     LaunchedEffect(module.title) {
+        if (role == UserRole.PARENT) {
+            ApiClient.get("api/v1/children").onSuccess { raw ->
+                val array = JSONArray(raw)
+                childrenList = (0 until array.length()).joinToString("\\n") { index ->
+                    val child = array.getJSONObject(index)
+                    "${child.optString("display_name")} • Sınıf: ${child.optString("grade_level", "-")} • Onay: ${child.optString("consent_status")} • ID: ${child.optString("id")}"
+                }.ifBlank { "Henüz bağlı öğrenci bulunamadı." }
+            }.onFailure { childrenList = "Öğrenci bilgileri alınamadı." }
+        }
         if (module.title == "Öğrenciler ve veliler" && role == UserRole.TEACHER) {
             ApiClient.get("api/v1/students").onSuccess { raw ->
                 val array = JSONArray(raw)
@@ -241,6 +252,10 @@ private fun ModuleDetail(module: AppModule, role: UserRole) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 28.dp)) {
         item {
             Text(module.description, style = MaterialTheme.typography.bodyLarge)
+            if (role == UserRole.PARENT) {
+                Text("Bağlı öğrenciler", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(childrenList.ifBlank { "Öğrenciler yükleniyor..." }, style = MaterialTheme.typography.bodySmall)
+            }
             if (module.title == "Öğrenciler ve veliler" && role == UserRole.TEACHER) {
                 Text("Kayıtlı öğrenciler", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text(studentsList.ifBlank { "Öğrenci listesi yükleniyor..." }, style = MaterialTheme.typography.bodySmall)
@@ -293,6 +308,21 @@ private fun ModuleDetail(module: AppModule, role: UserRole) {
                         resultMessage = ""
                         scope.launch {
                             val result = ApiClient.createGuardian(studentId, name, email, tempPassword, relationship)
+                            busy = false
+                            resultMessage = result.message
+                            saved = result.ok
+                        }
+                    }
+                } else if (module.title == "Veli veri erişim onayı" && role == UserRole.PARENT) {
+                    val studentId = values["Öğrenci ID"].orEmpty()
+                    val granted = values["Onay (evet/hayır)"].orEmpty().trim().lowercase() in listOf("evet", "e", "yes", "true")
+                    if (studentId.isBlank()) {
+                        resultMessage = "Öğrenci ID girin."
+                    } else {
+                        busy = true
+                        resultMessage = ""
+                        scope.launch {
+                            val result = ApiClient.updateGuardianConsent(studentId, granted)
                             busy = false
                             resultMessage = result.message
                             saved = result.ok
