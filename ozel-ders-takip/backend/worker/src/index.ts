@@ -1,6 +1,5 @@
 export interface Env {
   DB: D1Database;
-  FILES: R2Bucket;
   JWT_SECRET: string;
   APP_ORIGIN?: string;
 }
@@ -74,6 +73,17 @@ async function canSeeStudent(env: Env, user: User, student: string) {
 async function requireRole(user: User, role: Role) { return user.role === role; }
 function cleanText(v: unknown, max = 500) { return typeof v === "string" ? v.trim().slice(0,max) : ""; }
 const csvCell = (value: unknown) => '"' + String(value ?? "").replace(/"/g, '""') + '"';
+const FILE_CHUNK_BYTES = 192 * 1024;
+function bytesToBase64(bytes: Uint8Array) {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+function base64ToBytes(value: string) {
+  const binary = atob(value), bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
 
 export default {
  async fetch(request: Request, env: Env): Promise<Response> {
@@ -473,12 +483,22 @@ export default {
       const name=cleanText(request.headers.get("x-file-name"),180)||"upload";
       const type=request.headers.get("content-type")||"application/octet-stream";
       if(!["application/pdf","application/msword","application/vnd.openxmlformats-officedocument.wordprocessingml.document","image/jpeg","image/png"].includes(type)) return err("Yalnızca PDF, Word, JPG ve PNG desteklenir.");
-      const data=await request.arrayBuffer(); if(data.byteLength<1||data.byteLength>15*1024*1024) return err("Dosya boş veya 15 MB sınırını aşıyor.");
-      const fid=id(), key="private/"+u.id+"/"+fid;
-      await env.FILES.put(key,data,{httpMetadata:{contentType:type}});
+      const data=new Uint8Array(await request.arrayBuffer()); if(data.byteLength<1||data.byteLength>15*1024*1024) return err("Dosya boş veya 15 MB sınırını aşıyor.");
+      const fid=id(), key="d1:"+fid;
+      const chunks: D1PreparedStatement[]=[];
+      for(let offset=0,index=0;offset<data.length;offset+=FILE_CHUNK_BYTES,index++){
+       const encoded=bytesToBase64(data.subarray(offset,Math.min(offset+FILE_CHUNK_BYTES,data.length)));
+       chunks.push(env.DB.prepare("INSERT INTO file_chunks(file_id,chunk_index,chunk_data) VALUES(?,?,?)").bind(fid,index,encoded));
+      }
       await env.DB.prepare("INSERT INTO file_assets(id,owner_id,storage_key,file_name,mime_type,size_bytes,purpose) VALUES(?,?,?,?,?,?,?)")
        .bind(fid,u.id,key,name,type,data.byteLength,purpose).run();
-      response=json({id:fid,file_name:name,mime_type:type,size_bytes:data.byteLength},201);
+      try {
+       for(let i=0;i<chunks.length;i+=80) await env.DB.batch(chunks.slice(i,i+80));
+      } catch(uploadError) {
+       await env.DB.prepare("DELETE FROM file_assets WHERE id=?").bind(fid).run();
+       throw uploadError;
+      }
+      response=json({id:fid,file_name:name,mime_type:type,size_bytes:data.byteLength,storage:"D1"},201);
     }
     else if(path.startsWith("/api/v1/files/") && request.method==="GET") {
       const fid=path.split("/").pop()!;
@@ -498,8 +518,12 @@ export default {
         .bind(fid,u.id).first();
       }
       if(!permitted) return err("Dosyaya erişim yetkiniz yok.",403);
-      const object=await env.FILES.get(file.storage_key); if(!object) return err("Dosya içeriği bulunamadı.",404);
-      return new Response(object.body,{headers:{"content-type":file.mime_type,"content-disposition":'attachment; filename="'+String(file.file_name).replace(/["\r\n]/g,"")+'"',"cache-control":"private, no-store",...headers}});
+      const chunks=await env.DB.prepare("SELECT chunk_data FROM file_chunks WHERE file_id=? ORDER BY chunk_index").bind(fid).all<{chunk_data:string}>();
+      if(!chunks.results.length) return err("Dosya içeriği bulunamadı.",404);
+      const output=new Uint8Array(file.size_bytes); let offset=0;
+      for(const chunk of chunks.results){ const bytes=base64ToBytes(chunk.chunk_data); output.set(bytes,offset); offset+=bytes.length; }
+      if(offset!==file.size_bytes) return err("Dosya içeriği eksik veya bozuk.",500);
+      return new Response(output,{headers:{"content-type":file.mime_type,"content-disposition":'attachment; filename="'+String(file.file_name).replace(/["\r\n]/g,"")+'"',"cache-control":"private, no-store",...headers}});
     }
     else return err("Endpoint bulunamadı.",404);
    }
