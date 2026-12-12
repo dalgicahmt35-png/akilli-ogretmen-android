@@ -228,7 +228,7 @@ private fun HomeworkHomeScreen() {
                 },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("Güvenli sunucu adresi (HTTPS)") },
-                placeholder = { Text("https://ornek.workers.dev/analyze") },
+                placeholder = { Text("https://ornek.workers.dev") },
                 singleLine = true
             )
             OutlinedTextField(
@@ -243,7 +243,7 @@ private fun HomeworkHomeScreen() {
                 singleLine = true
             )
             Text(
-                "Bu adres, güvenli yapay zekâ sunucusu kurulduktan sonra girilir. Gizli API anahtarı bu uygulamaya yazılmaz.",
+                "Gemini bağlantısı için Cloudflare Worker adresini ve onunla eşleşen erişim kodunu gir. Google API anahtarı bu uygulamada tutulmaz.",
                 style = MaterialTheme.typography.bodySmall
             )
         }
