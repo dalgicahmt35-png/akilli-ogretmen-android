@@ -90,6 +90,22 @@ object ApiClient {
         } catch (e: Exception) { ApiResult(false, "Sunucuya bağlanılamadı.") }
     }
 
+    suspend fun createGuardian(studentId: String, name: String, email: String, temporaryPassword: String, relationship: String): ApiResult = withContext(Dispatchers.IO) {
+        try {
+            val token = accessToken ?: return@withContext ApiResult(false, "Önce öğretmen girişi yapın.")
+            val payload = JSONObject().put("display_name", name.trim()).put("email", email.trim())
+                .put("temporary_password", temporaryPassword).put("relationship", relationship)
+            val request = Request.Builder().url(baseUrl + "api/v1/students/$studentId/guardians")
+                .header("Authorization", "Bearer $token")
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+            client.newCall(request).execute().use { response ->
+                val data = runCatching { JSONObject(response.body?.string().orEmpty()) }.getOrNull()
+                if (!response.isSuccessful || data == null) ApiResult(false, data?.optString("error") ?: "Veli hesabı oluşturulamadı.")
+                else ApiResult(true, "Veli hesabı oluşturuldu. Veli onayı bekleniyor.")
+            }
+        } catch (e: Exception) { ApiResult(false, "Sunucuya bağlanılamadı.") }
+    }
+
     suspend fun get(path: String): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val token = accessToken ?: error("Oturum açılmamış.")
