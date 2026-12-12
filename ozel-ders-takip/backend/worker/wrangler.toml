@@ -13,5 +13,5 @@ binding = "FILES"
 bucket_name = "ozel-ders-takip-private-files"
 
 [vars]
-APP_ORIGIN = "https://REPLACE_WITH_APP_ORIGIN"
+APP_ORIGIN = "*"
 # Set JWT_SECRET with: wrangler secret put JWT_SECRET
