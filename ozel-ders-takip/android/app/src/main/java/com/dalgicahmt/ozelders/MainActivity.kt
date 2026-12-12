@@ -14,11 +14,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 
-private enum class UserRole(val title: String, val subtitle: String) {
-    TEACHER("Öğretmen", "Öğrencileri ve tüm eğitim sürecini yönet"),
-    STUDENT("Öğrenci", "Derslerini, ödevlerini ve gelişimini takip et"),
-    PARENT("Veli", "Çocuğunun eğitim gelişimini takip et")
+private enum class UserRole(val title: String, val subtitle: String, val apiRole: String) {
+    TEACHER("Öğretmen", "Öğrencileri ve tüm eğitim sürecini yönet", "teacher"),
+    STUDENT("Öğrenci", "Derslerini, ödevlerini ve gelişimini takip et", "student"),
+    PARENT("Veli", "Çocuğunun eğitim gelişimini takip et", "parent")
 }
 
 private data class AppModule(val title: String, val description: String, val fields: List<String>)
@@ -83,8 +84,8 @@ private fun AppRoot() {
     var password by remember { mutableStateOf("") }
     if (role == null) RoleSelection { role = it }
     else if (!signedIn) LoginScreen(role!!, email, { email = it }, password, { password = it },
-        { role = null }, { signedIn = true })
-    else Dashboard(role!!, { signedIn = false; role = null; password = "" })
+        { role = null; password = ""; ApiClient.clearSession() }, { signedIn = true })
+    else Dashboard(role!!, { signedIn = false; role = null; password = ""; ApiClient.clearSession() })
 }
 
 @Composable
@@ -114,16 +115,37 @@ private fun RoleSelection(onSelect: (UserRole) -> Unit) {
 
 @Composable
 private fun LoginScreen(role: UserRole, email: String, onEmail: (String) -> Unit,
-    password: String, onPassword: (String) -> Unit, onBack: () -> Unit, onContinue: () -> Unit) {
+    password: String, onPassword: (String) -> Unit, onBack: () -> Unit, onLoginSuccess: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
     PageFrame {
         Text("← Rol seçimine dön", color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable { onBack() })
         Text("${role.title} girişi", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         OutlinedTextField(email, onEmail, modifier = Modifier.fillMaxWidth(), label = { Text("E-posta") }, singleLine = true)
         OutlinedTextField(password, onPassword, modifier = Modifier.fillMaxWidth(), label = { Text("Şifre") }, singleLine = true)
-        Button(onClick = onContinue, modifier = Modifier.fillMaxWidth(), enabled = email.isNotBlank() && password.isNotBlank()) {
-            Text("Demo panele gir")
+        Button(
+            onClick = {
+                busy = true
+                message = ""
+                scope.launch {
+                    val result = ApiClient.login(email, password)
+                    busy = false
+                    if (result.ok && result.role == role.apiRole) {
+                        onLoginSuccess()
+                    } else {
+                        ApiClient.clearSession()
+                        message = if (result.ok) "Bu hesap seçtiğiniz kullanıcı türüne ait değil." else result.message
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = email.isNotBlank() && password.isNotBlank() && !busy
+        ) {
+            Text(if (busy) "Bağlanıyor..." else "Güvenli giriş yap")
         }
-        Text("Bu prototipte giriş doğrulaması yapılmaz. Gerçek hesap ve rol güvenliği sunucu entegrasyonuyla etkinleştirilecektir.",
+        if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        Text("Giriş, sunucu hesabı ve internet bağlantısı gerektirir. Öğretmen kaydı sunucu kurulumundan sonra açılacaktır.",
             style = MaterialTheme.typography.bodySmall)
     }
 }
@@ -170,7 +192,7 @@ private fun Dashboard(role: UserRole, onSignOut: () -> Unit) {
                     }
                 }
                 item {
-                    Text("Not: Bu ekranlar ürün modüllerinin arayüz önizlemesidir. Canlı hesap, dosya, mesaj ve veri işlemleri sunucu bağlantısı tamamlanınca etkinleşir.",
+                    Text("Modüller aşamalı olarak sunucuya bağlanıyor. Henüz bağlanmamış formlar yalnızca önizlemedir; kalıcı kayıt yaptıkları varsayılmamalıdır.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
