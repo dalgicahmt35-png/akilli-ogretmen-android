@@ -250,6 +250,34 @@ export default {
        const rows=await env.DB.prepare("SELECT r.* FROM resources r JOIN teacher_students ts ON ts.teacher_user_id=r.teacher_id WHERE ts.student_user_id=? AND ts.status='active' AND r.approval_status='approved'").bind(u.id).all(); response=json(rows.results);
       } else response=json([]);
     }
+    else if(path==="/api/v1/curriculum" && request.method==="GET") {
+      const grade=Number(url.searchParams.get("grade_level")||0), subject=cleanText(url.searchParams.get("subject_id"),64), year=cleanText(url.searchParams.get("academic_year"),20);
+      let query="SELECT id,grade_level,subject_id,unit,outcome_code,description,source,source_url,academic_year,verified_at FROM curriculum_outcomes WHERE 1=1";
+      const params:(string|number)[]=[];
+      if(grade>=1&&grade<=12){query+=" AND grade_level=?";params.push(grade);}
+      if(subject){query+=" AND subject_id=?";params.push(subject);}
+      if(year){query+=" AND academic_year=?";params.push(year);}
+      query+=" ORDER BY grade_level,subject_id,unit,outcome_code LIMIT 1000";
+      const rows=await env.DB.prepare(query).bind(...params).all(); response=json(rows.results);
+    }
+    else if(path==="/api/v1/plans" && request.method==="POST" && u.role==="teacher") {
+      const b=await body(request); if(!b) return err("Geçersiz istek gövdesi");
+      const sid=cleanText(b.student_id,64)||null, subject=cleanText(b.subject_id,64), topic=cleanText(b.topic,180), week=cleanText(b.planned_week,20);
+      if(sid&&!await teacherOwnsStudent(env,u.id,sid)) return err("Öğrenci erişimi yok.",403);
+      if(!subject||!topic||!week) return err("Ders, konu ve plan haftası gerekli.");
+      const pid=id(); await env.DB.prepare("INSERT INTO teacher_plans(id,teacher_id,student_id,subject_id,outcome_id,topic,planned_week,notes) VALUES(?,?,?,?,?,?,?,?)")
+       .bind(pid,u.id,sid,subject,cleanText(b.outcome_id,64)||null,topic,week,cleanText(b.notes,1000)).run();
+      response=json({id:pid,status:"planned"},201);
+    }
+    else if(path==="/api/v1/plans" && request.method==="GET") {
+      if(u.role==="teacher") {
+       const rows=await env.DB.prepare("SELECT * FROM teacher_plans WHERE teacher_id=? ORDER BY planned_week DESC LIMIT 500").bind(u.id).all(); response=json(rows.results);
+      } else {
+       const sid=url.searchParams.get("student_id")||(u.role==="student"?u.id:"");
+       if(!sid||!await canSeeStudent(env,u,sid)) return err("Öğrenci erişimi yok.",403);
+       const rows=await env.DB.prepare("SELECT p.* FROM teacher_plans p JOIN teacher_students ts ON ts.teacher_user_id=p.teacher_id AND ts.student_user_id=? WHERE p.student_id=? OR p.student_id IS NULL ORDER BY p.planned_week DESC LIMIT 500").bind(sid,sid).all(); response=json(rows.results);
+      }
+    }
     else if(path==="/api/v1/students" && request.method==="GET" && u.role==="teacher") {
       const rows=await env.DB.prepare("SELECT u.id,u.email,u.display_name,sp.grade_level,sp.academic_year,ts.start_date FROM teacher_students ts JOIN users u ON u.id=ts.student_user_id LEFT JOIN student_profiles sp ON sp.user_id=u.id WHERE ts.teacher_user_id=? AND ts.status='active' ORDER BY u.display_name")
         .bind(u.id).all(); response=json(rows.results);
