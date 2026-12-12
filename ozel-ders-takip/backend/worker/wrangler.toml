@@ -1,0 +1,17 @@
+name = "ozel-ders-takip-api"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "ozel-ders-takip-db"
+database_id = "REPLACE_WITH_CLOUDFLARE_D1_DATABASE_ID"
+migrations_dir = "../migrations"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "ozel-ders-takip-private-files"
+
+[vars]
+APP_ORIGIN = "https://REPLACE_WITH_APP_ORIGIN"
+# Set JWT_SECRET with: wrangler secret put JWT_SECRET
