@@ -26,7 +26,7 @@ Uygulama ile güvenli AI sunucusu arasındaki istemci bağlantısı hazırdır. 
 5. Worker'ın HTTPS adresini kopyala.
 6. Android uygulamasında Yapay zekâ bağlantı ayarları alanına bu adresi yapıştır ve kaydet. Sonra fotoğraf veya soru ile Öğrenmeye başla düğmesini kullan.
 
-**Önemli:** OpenAI API kullanımı ücretlendirmeye tabi olabilir; API hesabında faturalandırma ve kullanım limitlerini kendin ayarlamalısın. API anahtarını GitHub'a, uygulamaya veya sohbete yazma. Worker herkese açık bir HTTPS uç noktasıdır; gerçek kullanıma açmadan önce Cloudflare tarafında erişim ve hız sınırlaması eklenmesi önerilir. Çocukların fotoğraflarında isim, okul, adres gibi kişisel bilgileri kadrajdan çıkarmak en güvenlisidir.
+**Önemli:** OpenAI API kullanımı ücretlendirmeye tabi olabilir; API hesabında faturalandırma ve kullanım limitlerini kendin ayarlamalısın. API anahtarını GitHub'a, uygulamaya veya sohbete yazma. Worker HTTPS uç noktasıdır ve isteklerde APP_ACCESS_TOKEN doğrulaması yapar. Buna ek olarak gerçek kullanımdan önce Cloudflare tarafında hız sınırlaması eklenmesi önerilir. Çocukların fotoğraflarında isim, okul, adres gibi kişisel bilgileri kadrajdan çıkarmak en güvenlisidir.
 
 ## Şu anki sınır
 
