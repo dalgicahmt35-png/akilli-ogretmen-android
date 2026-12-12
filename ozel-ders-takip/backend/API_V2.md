@@ -1,89 +1,49 @@
 # API v2 — Özel Ders Takip
 
-Base path: /api/v1. JSON UTF-8. Tüm kaynaklar HTTPS arkasında sunulmalıdır.
+Base path: `/api/v1`. JSON UTF-8. Tüm canlı trafik HTTPS üzerinden yapılmalıdır.
 
-## Kimlik ve oturum
-- POST /auth/register (öğretmen kaydı; e-posta doğrulaması önerilir)
-- POST /auth/login
-- POST /auth/refresh
-- POST /auth/logout
-- GET /me
-Parolalar Argon2id veya platformun güçlü parola türetme standardıyla hashlenir. Access token kısa ömürlü, refresh token döndürülebilir ve iptal edilebilir olmalıdır.
+## Uygulanan Worker endpoint'leri
+- POST /auth/register — öğretmen hesabı oluşturur.
+- POST /auth/login — öğretmen/öğrenci/veli girişi.
+- GET /me — geçerli oturumu döndürür.
+- GET /subjects — ders kataloğu.
+- GET/POST /students — öğretmen öğrenci listesi ve öğrenci hesabı oluşturma.
+- POST /students/{studentId}/guardians — veli hesabı/eşleştirmesi oluşturma.
+- POST /guardian/consent — veli eğitim verisi erişim onayı/geri çekme.
+- GET /children — velinin bağlı olduğu öğrenciler.
+- GET/POST /lessons — ders listeleme ve öğretmen ders oluşturma.
+- POST /attendance — katılım kaydı.
+- GET/POST /assignments — ödev listeleme/oluşturma.
+- POST /assignments/{assignmentId}/files — ödev dosyası ekleme.
+- POST /submissions, GET /submissions, PATCH /submissions/{id}/review — öğrenci teslimi ve öğretmen değerlendirmesi.
+- POST /files, GET /files/{fileId} — private R2 dosya yükleme/indirme.
+- GET /curriculum — doğrulanmış MEB kazanım arama (veri içe aktarımı ayrıca gerekir).
+- GET/POST /plans — öğretmen planı.
+- GET/POST /study-plans — öğrenci çalışma planı.
+- POST /question-logs, GET /students/progress — soru kaydı ve gelişim özeti.
+- POST /exams, POST /exams/results — sınav ve sonuç kaydı.
+- GET/POST /resources — kaynak kütüphanesi.
+- GET/POST /question-sets, POST /question-sets/{id}/approve — öğretmen taslağı ve onay.
+- POST /conversations, GET/POST /conversations/{id}/messages — konuşmalar.
+- GET/POST /announcements — duyurular.
+- GET/POST /notifications — uygulama içi bildirim kayıtları.
 
-## Öğretmen ve ilişkiler
-- GET/PUT /teacher/profile
-- GET/POST /students
-- GET/PATCH /students/{studentId}
-- POST /students/{studentId}/guardians
-- GET /students/{studentId}/guardians
-- DELETE /students/{studentId}/guardians/{guardianId}
-- GET /students/{studentId}/overview
+## Henüz uygulanmayan API hedefleri
+Parola yenileme/iptal, e-posta doğrulama, tam öğretmen profil güncelleme, curriculum import yönetim ekranı, push bildirim sağlayıcısı, PDF/CSV rapor üretimi ve harici AI soru üretim sağlayıcısı.
 
-## Takvim ve ders
-- GET/POST /lessons
-- GET/PATCH/DELETE /lessons/{lessonId}
-- POST /lessons/{lessonId}/attendance
-- POST /lessons/{lessonId}/notes
-- GET /calendar?from=&to=
+## Güvenlik değişmezleri
+1. İstemcinin gönderdiği role/user_id değerine güvenilmez; kullanıcı token'dan belirlenir.
+2. Öğretmen yalnızca kendi teacher_students ilişkisine bağlı öğrencileri yönetebilir.
+3. Öğrenci yalnızca kendisine atanmış içerik ve kendi teslimlerini görür.
+4. Veli yalnızca guardian_student bağlantısı ve granted onayı olan öğrencinin izin verilen verisini görür.
+5. Dosya indirme öncesi kaynak sahipliği ve öğrenci/veli ilişkisi yeniden kontrol edilir.
+6. AI taslak endpoint'i dış model çağırmaz; öğretmen tarafından girilen taslağı pending kaydeder. Öğrenci onaysız taslağı göremez.
 
-## Dosya ve ödev
-- POST /files/upload-intent
-- PUT signed upload URL (private object storage)
-- POST /files/{fileId}/complete
-- GET /files/{fileId}/download-intent
-- GET/POST /assignments
-- GET/PATCH /assignments/{assignmentId}
-- POST /assignments/{assignmentId}/recipients
-- POST /assignments/{assignmentId}/submissions
-- GET /assignments/{assignmentId}/submissions
-- PATCH /submissions/{submissionId}/review
-
-Dosya uzantısı tek başına güvenilir sayılmaz; MIME ve boyut doğrulanır, zararlı dosya taraması uygulanır, rastgele storage key kullanılır. İndirme URL'leri kısa süreli olmalıdır.
-
-## Plan, müfredat ve çalışma
-- GET /curriculum?grade=&subject=&academicYear=
-- POST /curriculum/import (yetkili yönetici/öğretmen kontrollü kaynak içeri aktarma)
-- GET/POST /plans
-- PATCH /plans/{planId}
-- GET/POST /study-plans
-- POST /question-logs
-- GET /students/{studentId}/progress
-
-MEB içerikleri source, source_url, academic_year, verified_at alanlarıyla sürümlenir. Doğrulanmamış içerik resmî kazanım olarak yayınlanamaz.
-
-## Sınav ve kaynak
-- GET/POST /exams
-- POST /exams/{examId}/results
-- GET /students/{studentId}/exam-results
-- GET/POST /resources
-- PATCH /resources/{resourceId}/approval
-
-## AI soru üretimi
-- POST /ai/question-sets (taslak oluşturur)
-- GET /ai/question-sets/{id}
-- POST /ai/question-sets/{id}/approve
-- POST /ai/question-sets/{id}/reject
-Üretim endpoint'i varsayılan olarak pending durumunda kayıt açar. Onaysız soru seti öğrenci API'sinde görünmez. Model ve kaynak bilgisi denetim kaydına eklenir.
-
-## İletişim ve bildirim
-- GET/POST /conversations
-- GET/POST /conversations/{id}/messages
-- POST /messages/{id}/read
-- GET/POST /announcements
-- GET /notifications
-- POST /notifications/{id}/read
-- GET /reports/students/{studentId}?from=&to=
-
-## Yetkilendirme değişmezleri
-1. Teacher yalnızca kendi teacher_students ilişkisine bağlı öğrenciyi yönetebilir.
-2. Student yalnızca kendi kaydını, kendisine atanmış içerikleri ve kendi gönderilerini görebilir.
-3. Parent yalnızca guardian_student ilişkisi ve geçerli consent kaydı olan öğrencinin izin verilen raporlarını görebilir.
-4. İstemciden gelen role/user_id alanlarına güvenilmez; kimlik token'dan alınır.
-5. Her sorgu kaynak sahipliği/ilişkisiyle kapsamlandırılır; ID tahmin edilmesi veri sızdırmamalıdır.
-6. Dosya indirme öncesi aynı yetki kontrolü tekrar yapılır.
-7. Mesajlaşma konuşmasına katılmayan kullanıcı içeriği göremez.
-8. AI taslağı öğretmen onayı olmadan öğrenciye açılmaz.
-9. Silme, veli rızası ve veri dışa aktarma talepleri denetim iziyle ele alınır.
+## Dosyalar
+- POST /files?purpose=assignment|submission|resource|profile|branding|exam
+- Header: Content-Type ve X-File-Name
+- İzin verilen MIME: PDF, DOC, DOCX, JPEG, PNG. Üst sınır 15 MB.
+- R2 bucket private olmalıdır; dosyalar herkese açık URL ile sunulmaz.
 
 ## Kapsam dışı
-Ödeme, tahsilat, borç, gelir-gider, kazanç, fatura ve makbuz API'leri bu üründe bulunmaz.
+Ödeme, tahsilat, borç, gelir-gider, kazanç, fatura ve makbuz endpoint'leri yoktur.
