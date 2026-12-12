@@ -148,6 +148,93 @@ export default {
       if(!result.meta.changes) return err("Teslim bulunamadı veya erişim yok.",404);
       response=json({updated:true});
     }
+    else if(path==="/api/v1/study-plans" && request.method==="POST" && u.role==="teacher") {
+      const b=await body(request); if(!b) return err("Geçersiz istek gövdesi");
+      const sid=cleanText(b.student_id,64), title=cleanText(b.title,150), start=cleanText(b.start_date,10);
+      if(!await teacherOwnsStudent(env,u.id,sid)||!title||!start) return err("Öğrenci erişimi veya plan bilgileri geçersiz.",403);
+      const pid=id(); await env.DB.prepare("INSERT INTO study_plans(id,teacher_id,student_id,title,start_date,end_date) VALUES(?,?,?,?,?,?)")
+       .bind(pid,u.id,sid,title,start,cleanText(b.end_date,10)||null).run();
+      response=json({id:pid,active:true},201);
+    }
+    else if(path==="/api/v1/study-plans" && request.method==="GET") {
+      const sid=url.searchParams.get("student_id") || (u.role==="student"?u.id:"");
+      if(u.role==="teacher") {
+       const rows=await env.DB.prepare("SELECT p.* FROM study_plans p JOIN teacher_students ts ON ts.student_user_id=p.student_id WHERE p.teacher_id=? ORDER BY p.start_date DESC").bind(u.id).all(); response=json(sid?rows.results.filter((x:any)=>x.student_id===sid):rows.results);
+      } else if(sid && await canSeeStudent(env,u,sid)) {
+       const rows=await env.DB.prepare("SELECT p.* FROM study_plans p WHERE p.student_id=? AND p.active=1 ORDER BY p.start_date DESC").bind(sid).all(); response=json(rows.results);
+      } else return err("Öğrenci erişimi yok.",403);
+    }
+    else if(path==="/api/v1/exams" && request.method==="POST" && u.role==="teacher") {
+      const b=await body(request); if(!b) return err("Geçersiz istek gövdesi");
+      const title=cleanText(b.title,150), date=cleanText(b.exam_date,10);
+      if(!title||!date) return err("Sınav adı ve tarihi gerekli.");
+      const eid=id(); await env.DB.prepare("INSERT INTO exams(id,teacher_id,title,exam_date,exam_type,max_score,notes) VALUES(?,?,?,?,?,?,?)")
+       .bind(eid,u.id,title,date,cleanText(b.exam_type,40)||"practice",Number.isFinite(Number(b.max_score))?Number(b.max_score):null,cleanText(b.notes,1000)).run();
+      response=json({id:eid},201);
+    }
+    else if(path==="/api/v1/exams/results" && request.method==="POST" && u.role==="teacher") {
+      const b=await body(request); if(!b) return err("Geçersiz istek gövdesi");
+      const examId=cleanText(b.exam_id,64), sid=cleanText(b.student_id,64), subject=cleanText(b.subject_id,64)||null;
+      if(!await teacherOwnsStudent(env,u.id,sid)) return err("Öğrenci erişimi yok.",403);
+      const exam=await env.DB.prepare("SELECT id FROM exams WHERE id=? AND teacher_id=?").bind(examId,u.id).first();
+      const nums=["correct","wrong","blank"].map(k=>Number(b[k]??0));
+      const score=b.score===undefined?null:Number(b.score);
+      if(!exam||nums.some(n=>!Number.isInteger(n)||n<0)||(score!==null&&(!Number.isFinite(score)||score<0))) return err("Sınav sonucu geçersiz.");
+      const rid=id(); await env.DB.prepare("INSERT INTO exam_results(id,exam_id,student_id,subject_id,correct,wrong,blank,score,notes) VALUES(?,?,?,?,?,?,?,?,?)")
+       .bind(rid,examId,sid,subject,...nums,score,cleanText(b.notes,1000)).run(); response=json({id:rid},201);
+    }
+    else if(path==="/api/v1/question-sets" && request.method==="POST" && u.role==="teacher") {
+      const b=await body(request); if(!b) return err("Geçersiz istek gövdesi");
+      const subject=cleanText(b.subject_id,64), topic=cleanText(b.topic,150), difficulty=cleanText(b.difficulty,30), sid=cleanText(b.student_id,64)||null;
+      if(!subject||!topic||!["easy","medium","hard","mixed"].includes(difficulty)) return err("Ders, konu ve zorluk seviyesi gerekli.");
+      if(sid&&!await teacherOwnsStudent(env,u.id,sid)) return err("Öğrenci erişimi yok.",403);
+      const qsid=id(); await env.DB.prepare("INSERT INTO question_sets(id,teacher_id,student_id,subject_id,topic,difficulty,generated_by,approval_status) VALUES(?,?,?,?,?,?,'teacher_draft','pending')")
+       .bind(qsid,u.id,sid,subject,topic,difficulty).run();
+      const qs=Array.isArray(b.questions)?b.questions.slice(0,50):[];
+      for(let i=0;i<qs.length;i++){
+       const q=qs[i] as Record<string,unknown>, text=cleanText(q.question_text,4000);
+       if(text) await env.DB.prepare("INSERT INTO generated_questions(id,question_set_id,question_text,choices_json,answer_key,explanation,position) VALUES(?,?,?,?,?,?,?)")
+        .bind(id(),qsid,text,typeof q.choices_json==="string"?q.choices_json:null,cleanText(q.answer_key,200),cleanText(q.explanation,2000),i).run();
+      }
+      response=json({id:qsid,approval_status:"pending",question_count:qs.length,note:"Bu uç nokta AI üretimi yapmaz; öğretmen taslağını kaydeder."},201);
+    }
+    else if(path.startsWith("/api/v1/question-sets/") && path.endsWith("/approve") && request.method==="POST" && u.role==="teacher") {
+      const qsid=path.split("/")[4];
+      const result=await env.DB.prepare("UPDATE question_sets SET approval_status='approved' WHERE id=? AND teacher_id=?").bind(qsid,u.id).run();
+      if(!result.meta.changes) return err("Soru seti bulunamadı.",404);
+      response=json({approved:true});
+    }
+    else if(path==="/api/v1/question-sets" && request.method==="GET") {
+      if(u.role==="teacher") {
+       const rows=await env.DB.prepare("SELECT * FROM question_sets WHERE teacher_id=? ORDER BY created_at DESC").bind(u.id).all(); response=json(rows.results);
+      } else if(u.role==="student") {
+       const rows=await env.DB.prepare("SELECT * FROM question_sets WHERE student_id=? AND approval_status='approved' ORDER BY created_at DESC").bind(u.id).all(); response=json(rows.results);
+      } else response=json([]);
+    }
+    else if(path==="/api/v1/conversations" && request.method==="POST" && u.role==="teacher") {
+      const b=await body(request); if(!b) return err("Geçersiz istek gövdesi");
+      const sid=cleanText(b.student_id,64), pid=cleanText(b.parent_id,64)||null;
+      if(!await teacherOwnsStudent(env,u.id,sid)) return err("Öğrenci erişimi yok.",403);
+      if(pid && !await env.DB.prepare("SELECT 1 FROM guardian_student WHERE guardian_user_id=? AND student_user_id=? AND consent_status='granted'").bind(pid,sid).first()) return err("Veli-öğrenci bağlantısı doğrulanamadı.",403);
+      const cid=id(); await env.DB.prepare("INSERT INTO conversations(id,teacher_id,student_id,parent_id) VALUES(?,?,?,?)").bind(cid,u.id,sid,pid).run();
+      response=json({id:cid},201);
+    }
+    else if(path.startsWith("/api/v1/conversations/") && path.endsWith("/messages") && request.method==="POST") {
+      const cid=path.split("/")[4], b=await body(request); if(!b) return err("Geçersiz istek gövdesi");
+      const conversation=await env.DB.prepare("SELECT * FROM conversations WHERE id=?").bind(cid).first<any>();
+      if(!conversation||![conversation.teacher_id,conversation.student_id,conversation.parent_id].includes(u.id)) return err("Konuşmaya erişim yok.",403);
+      const content=cleanText(b.body,4000); if(!content) return err("Mesaj boş olamaz.");
+      const mid=id(); await env.DB.prepare("INSERT INTO messages(id,conversation_id,sender_id,body) VALUES(?,?,?,?)").bind(mid,cid,u.id,content).run();
+      response=json({id:mid,sent:true},201);
+    }
+    else if(path.startsWith("/api/v1/conversations/") && path.endsWith("/messages") && request.method==="GET") {
+      const cid=path.split("/")[4], conversation=await env.DB.prepare("SELECT * FROM conversations WHERE id=?").bind(cid).first<any>();
+      if(!conversation||![conversation.teacher_id,conversation.student_id,conversation.parent_id].includes(u.id)) return err("Konuşmaya erişim yok.",403);
+      const rows=await env.DB.prepare("SELECT id,sender_id,body,sent_at,read_at FROM messages WHERE conversation_id=? ORDER BY sent_at ASC LIMIT 300").bind(cid).all(); response=json(rows.results);
+    }
+    else if(path==="/api/v1/notifications" && request.method==="GET") {
+      const rows=await env.DB.prepare("SELECT * FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 100").bind(u.id).all(); response=json(rows.results);
+    }
     else if(path==="/api/v1/resources" && request.method==="POST" && u.role==="teacher") {
       const b=await body(request); if(!b) return err("Geçersiz istek gövdesi");
       const fileId=cleanText(b.file_id,64), title=cleanText(b.title,150), subject=cleanText(b.subject_id,64), topic=cleanText(b.topic,150);
