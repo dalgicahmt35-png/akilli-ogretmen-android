@@ -309,7 +309,7 @@ private fun HomeworkHomeScreen() {
         Text("Öğretmen; cevabı hemen vermek yerine konuyu açıklar, ipuçları sunar ve öğrencinin kendi çözümünü bulmasına yardım eder.")
         Text("Fotoğraf veya soru, yalnızca sen Öğrenmeye başla düğmesine bastığında belirttiğin sunucuya gönderilir. API anahtarı uygulamada saklanmaz.", style = MaterialTheme.typography.bodySmall)
         Spacer(modifier = Modifier.height(8.dp))
-        Text("Sürüm 0.4.0", style = MaterialTheme.typography.labelMedium)
+        Text("Sürüm 0.5.0", style = MaterialTheme.typography.labelMedium)
     }
 }
 
