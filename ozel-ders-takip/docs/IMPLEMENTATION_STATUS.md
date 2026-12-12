@@ -15,9 +15,9 @@
 - D1 ilk migration ve backend TypeScript CI kontrolü.
 
 ## Derleme/otomatik kontrol
-- Önceki Android arayüz genişletmesi: GitHub Actions run 49005763445 başarılı.
-- Backend TypeScript kontrolü: run 49006407554 başarılı.
-- Daha yeni Android ve backend kontrolleri bu dosya güncellenirken çalıştırılıyor; sonuçları Actions sayfasında doğrulanmalıdır.
+- Android APK derlemesi: GitHub Actions run 49006984972 başarılı; debug APK artifact'i yüklendi.
+- Backend TypeScript kontrolü ve yerel D1 migration testi: run 49007109131 başarılı.
+- Bu kontroller kaynak kodu derleme/migration seviyesinde doğrular; gerçek Cloudflare hesabına dağıtım ve canlı uçtan uca test henüz yapılmadı.
 
 ## Henüz tamamlanmamış / canlı olmayan parçalar
 - Cloudflare hesabında Worker, D1 ve R2 kaynakları oluşturulup deploy edilmedi. wrangler.toml içindeki D1 ID yer tutucusu ve JWT_SECRET gerekir.
