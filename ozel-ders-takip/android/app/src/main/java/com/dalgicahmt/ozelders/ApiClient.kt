@@ -9,7 +9,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
-data class ApiResult(val ok: Boolean, val message: String, val role: String? = null)
+data class ApiResult(val ok: Boolean, val message: String, val role: String? = null, val data: String? = null)
 
 object ApiClient {
     private val client = OkHttpClient.Builder()
@@ -70,6 +70,24 @@ object ApiClient {
         } catch (e: Exception) {
             ApiResult(false, "Sunucuya bağlanılamadı. Sunucu adresini kontrol edin.")
         }
+    }
+
+    suspend fun createStudent(name: String, email: String, grade: Int, year: String, temporaryPassword: String): ApiResult = withContext(Dispatchers.IO) {
+        try {
+            val token = accessToken ?: return@withContext ApiResult(false, "Önce öğretmen girişi yapın.")
+            val payload = JSONObject().put("display_name", name.trim()).put("email", email.trim())
+                .put("grade_level", grade).put("academic_year", year.trim())
+                .put("temporary_password", temporaryPassword)
+            val request = Request.Builder().url(baseUrl + "api/v1/students")
+                .header("Authorization", "Bearer $token")
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+            client.newCall(request).execute().use { response ->
+                val data = runCatching { JSONObject(response.body?.string().orEmpty()) }.getOrNull()
+                if (!response.isSuccessful || data == null) {
+                    ApiResult(false, data?.optString("error")?.takeIf { it.isNotBlank() } ?: "Öğrenci kaydedilemedi.")
+                } else ApiResult(true, "Öğrenci hesabı oluşturuldu.", data = data.optString("id"))
+            }
+        } catch (e: Exception) { ApiResult(false, "Sunucuya bağlanılamadı.") }
     }
 
     suspend fun get(path: String): Result<String> = withContext(Dispatchers.IO) {
