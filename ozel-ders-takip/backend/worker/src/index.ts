@@ -108,7 +108,18 @@ export default {
     const session=await auth(request,env);
     if(!session) return err("Oturum gerekli veya süresi dolmuş.",401);
     const u=session.user;
-    if(path==="/api/v1/me" && request.method==="GET") response=json({id:u.id,email:u.email,display_name:u.display_name,role:u.role});
+    if(path==="/api/v1/auth/change-password" && request.method==="POST") {
+      const b=await body(request); if(!b) return err("Geçersiz istek gövdesi");
+      const current=typeof b.current_password==="string"?b.current_password:"";
+      const next=typeof b.new_password==="string"?b.new_password:"";
+      if(next.length<10) return err("Yeni parola en az 10 karakter olmalıdır.");
+      const stored=await env.DB.prepare("SELECT password_salt,password_hash FROM users WHERE id=?").bind(u.id).first<{password_salt:string;password_hash:string}>();
+      if(!stored||await passwordHash(current,fromB64u(stored.password_salt))!==stored.password_hash) return err("Mevcut parola hatalı.",401);
+      const salt=crypto.getRandomValues(new Uint8Array(16)), hash=await passwordHash(next,salt);
+      await env.DB.prepare("UPDATE users SET password_salt=?,password_hash=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(b64u(salt),hash,u.id).run();
+      response=json({changed:true});
+    }
+    else if(path==="/api/v1/me" && request.method==="GET") response=json({id:u.id,email:u.email,display_name:u.display_name,role:u.role});
     else if(path==="/api/v1/subjects" && request.method==="GET") {
       const rows=await env.DB.prepare("SELECT id,name FROM subjects ORDER BY name").all(); response=json(rows.results);
     }
