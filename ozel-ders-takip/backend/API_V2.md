@@ -17,7 +17,7 @@ Base path: `/api/v1`. JSON UTF-8. Tüm canlı trafik HTTPS üzerinden yapılmal�
 - GET/POST /assignments — ödev listeleme/oluşturma.
 - POST /assignments/{assignmentId}/files — ödev dosyası ekleme.
 - POST /submissions, GET /submissions, PATCH /submissions/{id}/review — öğrenci teslimi ve öğretmen değerlendirmesi.
-- POST /files, GET /files/{fileId} — private R2 dosya yükleme/indirme.
+- POST /files, GET /files/{fileId} — D1 tabanlı özel dosya yükleme/indirme.
 - GET /curriculum — doğrulanmış MEB kazanım arama (veri içe aktarımı ayrıca gerekir).
 - GET/POST /plans — öğretmen planı.
 - GET/POST /study-plans — öğrenci çalışma planı.
@@ -44,7 +44,7 @@ Parola yenileme/iptal, e-posta doğrulama, tam öğretmen profil güncelleme, cu
 - POST /files?purpose=assignment|submission|resource|profile|branding|exam
 - Header: Content-Type ve X-File-Name
 - İzin verilen MIME: PDF, DOC, DOCX, JPEG, PNG. Üst sınır 15 MB.
-- R2 bucket private olmalıdır; dosyalar herkese açık URL ile sunulmaz.
+- Dosyalar Cloudflare D1 içinde parçalı olarak saklanır; erişim her indirmede kullanıcı/ödev/veli yetkisiyle denetlenir. Dosya başına üst sınır 15 MB. D1 ücretsiz depolama kotası izlenmelidir.
 
 ## Kapsam dışı
 Ödeme, tahsilat, borç, gelir-gider, kazanç, fatura ve makbuz endpoint'leri yoktur.
