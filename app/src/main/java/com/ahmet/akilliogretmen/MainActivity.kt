@@ -1,5 +1,6 @@
 package com.ahmet.akilliogretmen
 
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
 import android.widget.ImageView
@@ -7,19 +8,25 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -27,7 +34,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 
@@ -50,53 +60,57 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun HomeworkHomeScreen() {
     var homeworkUri by remember { mutableStateOf<Uri?>(null) }
+    var capturedPhoto by remember { mutableStateOf<Bitmap?>(null) }
     var studentQuestion by remember { mutableStateOf("") }
-    var statusMessage by remember { mutableStateOf("Başlamak için ödevinin fotoğrafını seç.") }
+    var selectedGrade by remember { mutableStateOf("5. sınıf") }
+    var selectedSubject by remember { mutableStateOf("Matematik") }
+    var selectedMode by remember { mutableStateOf("Adım adım öğren") }
+    var gradeMenuExpanded by remember { mutableStateOf(false) }
+    var statusMessage by remember { mutableStateOf("Ödevinin fotoğrafını çek veya galeriden seç.") }
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
         homeworkUri = uri
-        statusMessage = if (uri != null) {
-            "Fotoğraf eklendi. Şimdi soruyla ilgili takıldığın yeri yazabilirsin."
-        } else {
-            "Fotoğraf seçilmedi."
-        }
+        capturedPhoto = null
+        statusMessage = if (uri != null) "Fotoğraf eklendi. Bilgilerini tamamlayabilirsin." else "Fotoğraf seçilmedi."
     }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicturePreview()
+    ) { bitmap ->
+        capturedPhoto = bitmap
+        homeworkUri = null
+        statusMessage = if (bitmap != null) "Fotoğraf çekildi. Bilgilerini tamamlayabilirsin." else "Fotoğraf çekimi iptal edildi."
+    }
+
+    val hasPhoto = homeworkUri != null || capturedPhoto != null
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text(
-            text = "Akıllı Öğretmen",
-            style = MaterialTheme.typography.headlineLarge
-        )
-        Text(
-            text = "Ödevini birlikte anlayalım. Fotoğrafını ekle, takıldığın yeri anlat."
-        )
+        Text("Akıllı Öğretmen", style = MaterialTheme.typography.headlineLarge)
+        Text("Ezberletmek yerine anlamana yardım eden kişisel ders yardımcın.")
 
         Card(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant
-            )
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = if (homeworkUri == null) {
-                        "Ödev fotoğrafın burada görünecek."
-                    } else {
-                        "Seçtiğin ödev fotoğrafı"
-                    },
-                    style = MaterialTheme.typography.titleMedium
-                )
-                if (homeworkUri != null) {
-                    Spacer(modifier = Modifier.height(12.dp))
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("1. Ödevini ekle", style = MaterialTheme.typography.titleLarge)
+                if (capturedPhoto != null) {
+                    Image(
+                        bitmap = capturedPhoto!!.asImageBitmap(),
+                        contentDescription = "Çekilen ödev fotoğrafı",
+                        modifier = Modifier.fillMaxWidth().height(230.dp),
+                        contentScale = ContentScale.Fit
+                    )
+                } else if (homeworkUri != null) {
                     AndroidView(
                         factory = { context ->
                             ImageView(context).apply {
@@ -105,31 +119,82 @@ private fun HomeworkHomeScreen() {
                                 contentDescription = "Seçilen ödev fotoğrafı"
                             }
                         },
-                        update = { imageView ->
-                            imageView.setImageURI(homeworkUri)
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(240.dp)
+                        update = { it.setImageURI(homeworkUri) },
+                        modifier = Modifier.fillMaxWidth().height(230.dp)
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                } else {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().height(110.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Henüz fotoğraf eklenmedi.")
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { cameraLauncher.launch(null) }, modifier = Modifier.weight(1f)) {
+                        Text("Fotoğraf çek")
+                    }
+                    OutlinedButton(onClick = { photoPicker.launch("image/*") }, modifier = Modifier.weight(1f)) {
+                        Text("Galeriden seç")
+                    }
+                }
+                if (hasPhoto) {
                     OutlinedButton(
                         onClick = {
                             homeworkUri = null
-                            statusMessage = "Fotoğraf kaldırıldı. Yeni bir fotoğraf seçebilirsin."
+                            capturedPhoto = null
+                            statusMessage = "Fotoğraf kaldırıldı."
                         },
                         modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Fotoğrafı kaldır")
-                    }
+                    ) { Text("Fotoğrafı kaldır") }
                 }
-                Spacer(modifier = Modifier.height(12.dp))
-                Button(
-                    onClick = { photoPicker.launch("image/*") },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(if (homeworkUri == null) "Ödev fotoğrafı seç" else "Başka fotoğraf seç")
+            }
+        }
+
+        Text("2. Sınıfını ve dersini seç", style = MaterialTheme.typography.titleLarge)
+        Box {
+            OutlinedButton(onClick = { gradeMenuExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("Seviye: $selectedGrade  ▾")
+            }
+            DropdownMenu(expanded = gradeMenuExpanded, onDismissRequest = { gradeMenuExpanded = false }) {
+                (1..12).forEach { grade ->
+                    DropdownMenuItem(
+                        text = { Text("$grade. sınıf") },
+                        onClick = {
+                            selectedGrade = "$grade. sınıf"
+                            gradeMenuExpanded = false
+                        }
+                    )
                 }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Matematik", "Türkçe", "Fen").forEach { subject ->
+                FilterChip(
+                    selected = selectedSubject == subject,
+                    onClick = { selectedSubject = subject },
+                    label = { Text(subject) }
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("İngilizce", "Sosyal", "Diğer").forEach { subject ->
+                FilterChip(
+                    selected = selectedSubject == subject,
+                    onClick = { selectedSubject = subject },
+                    label = { Text(subject) }
+                )
+            }
+        }
+
+        Text("3. Nasıl çalışmak istiyorsun?", style = MaterialTheme.typography.titleLarge)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("Adım adım öğren", "Konuyu açıkla", "Benzer soru çöz").forEach { mode ->
+                FilterChip(
+                    selected = selectedMode == mode,
+                    onClick = { selectedMode = mode },
+                    label = { Text(mode) }
+                )
             }
         }
 
@@ -137,48 +202,33 @@ private fun HomeworkHomeScreen() {
             value = studentQuestion,
             onValueChange = { studentQuestion = it },
             modifier = Modifier.fillMaxWidth(),
-            label = { Text("Hangi konuda yardıma ihtiyacın var?") },
-            placeholder = { Text("Örneğin: Bu matematik sorusunu anlamadım.") },
+            label = { Text("Takıldığın yeri yaz (isteğe bağlı)") },
+            placeholder = { Text("Örneğin: Kesirleri toplarken zorlanıyorum.") },
             minLines = 3
         )
 
         Button(
             onClick = {
                 statusMessage = when {
-                    homeworkUri == null -> "Önce ödev fotoğrafını seçmelisin."
-                    studentQuestion.isBlank() -> "İstersen takıldığın yeri birkaç kelimeyle yazabilirsin. Yapay zekâ bağlantısı henüz kurulmadı."
-                    else -> "Fotoğrafın ve notun hazır. Yapay zekâ ile çözümleme özelliği henüz etkinleştirilmedi."
+                    !hasPhoto && studentQuestion.isBlank() -> "Devam etmek için fotoğraf ekle veya sorunu yaz."
+                    else -> "Bilgilerin hazır: $selectedGrade • $selectedSubject • $selectedMode. Yapay zekâ sunucusu henüz bağlanmadığı için analiz başlatılamıyor."
                 }
             },
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Ödevimi incelemeye hazırla")
+            Text("Öğrenmeye başla")
         }
 
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp)
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
+        Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Durum", style = MaterialTheme.typography.titleMedium)
-                Spacer(modifier = Modifier.height(6.dp))
                 Text(statusMessage)
             }
         }
 
-        Text(
-            text = "Öğretme yaklaşımı: Sorunun cevabını hemen vermek yerine konuyu açıklamak, öğrenciyi adım adım yönlendirmek ve benzer alıştırmalar hazırlamak."
-        )
-
-        Text(
-            text = "Not: Fotoğraf seçme ve önizleme çalışır. Yapay zekâ analizi için güvenli bir sunucu bağlantısı henüz eklenmelidir.",
-            style = MaterialTheme.typography.bodySmall
-        )
-
+        Text("Akıllı Öğretmen cevapları doğrudan vermek yerine önce konuyu açıklar, küçük ipuçları sunar ve öğrencinin kendi çözümünü bulmasına yardım eder.")
+        Text("Gizlilik: Ödev fotoğrafları uygulama içinde otomatik olarak paylaşılmaz. Yapay zekâ bağlantısı açıldığında gönderimden önce öğrenciye bilgi verilecektir.", style = MaterialTheme.typography.bodySmall)
         Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = "İlk geliştirme sürümü • 0.2.0",
-            style = MaterialTheme.typography.labelMedium
-        )
+        Text("Sürüm 0.3.0", style = MaterialTheme.typography.labelMedium)
     }
 }
