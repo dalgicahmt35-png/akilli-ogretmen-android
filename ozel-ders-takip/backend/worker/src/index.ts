@@ -427,7 +427,7 @@ export default {
       for(const q of questions.results) rows.push(["Soru",q.log_date,q.subject_id,q.topic,q.target,q.correct,q.wrong,q.blank,""]);
       for(const e of exams.results) rows.push(["Sınav",e.title+" ("+e.exam_date+")",e.subject_id,"","",e.correct,e.wrong,e.blank,e.score]);
       for(const t of topics.results) rows.push(["Konu", "",t.subject_id,t.topic,"","","","",String(t.mastery_percent)+"% "+t.status]);
-      const content="\\uFEFF"+rows.map(row=>row.map(csvCell).join(",")).join("\\r\\n");
+      const content="\uFEFF"+rows.map(row=>row.map(csvCell).join(",")).join("\r\n");
       return new Response(content,{headers:{"content-type":"text/csv; charset=utf-8","content-disposition":'attachment; filename="ogrenci-gelisim-raporu.csv"',"cache-control":"private, no-store",...headers}});
     }
     else if(path==="/api/v1/question-logs" && request.method==="POST") {
