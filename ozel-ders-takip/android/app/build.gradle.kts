@@ -3,6 +3,7 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+val apiBaseUrl = providers.gradleProperty("API_BASE_URL").orElse("https://YOUR-WORKER.workers.dev/").get()
 android {
     namespace = "com.dalgicahmt.ozelders"
     compileSdk = 35
@@ -12,7 +13,7 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.2.0"
-        buildConfigField("String", "API_BASE_URL", "\"https://YOUR-WORKER.workers.dev/\"")
+        buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {
