@@ -6,7 +6,7 @@
 - Öğretmen hesabı oluşturma ekranı ve gerçek kayıt endpoint'i.
 - Öğretmen panelinden öğrenci hesabı oluşturmak için API bağlantılı form.
 - Android internet izni, OkHttp tabanlı API istemcisi ve değiştirilebilir API adresi.
-- Cloudflare Worker + D1 + private R2 için backend kaynak kodu.
+- Cloudflare Worker + D1 backend kaynak kodu; R2 bağımlılığı kaldırıldı, dosyalar D1 içinde parçalı saklanacak şekilde düzenlendi.
 - PBKDF2 parola hash'i, HMAC imzalı kısa ömürlü access token, sunucu tarafı rol/öğrenci ilişkisi kontrolleri.
 - Öğrenci/veli daveti ve veli veri erişim onayı uç noktaları.
 - Ders, katılım, ödev, dosya yükleme/indirme, teslim ve öğretmen değerlendirme uç noktaları.
@@ -20,7 +20,7 @@
 - Bu kontroller kaynak kodu derleme/migration seviyesinde doğrular; gerçek Cloudflare hesabına dağıtım ve canlı uçtan uca test henüz yapılmadı.
 
 ## Henüz tamamlanmamış / canlı olmayan parçalar
-- Cloudflare hesabında Worker, D1 ve R2 kaynakları oluşturulup deploy edilmedi. wrangler.toml içindeki D1 ID yer tutucusu ve JWT_SECRET gerekir.
+- Cloudflare hesabında D1 veritabanı oluşturuldu ve Worker'a DB binding'i eklendi; ancak Worker'ın gerçek kodu henüz canlıya deploy edilmedi. R2 kullanılmıyor. Dağıtım için D1_DATABASE_ID, CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN ve JWT_SECRET GitHub Actions secrets olarak tanımlanmalıdır.
 - Android BuildConfig API adresi hâlâ YOUR-WORKER.workers.dev yer tutucusudur; Worker deploy edilince gerçek adresle güncellenmelidir.
 - Öğrenci/veli hesap davetinin ilk şifresini güvenli teslim etme, parola değiştirme/sıfırlama ve e-posta doğrulaması tamamlanmadı.
 - Access token yenileme/iptal ve rate limit tamamlanmadı.
