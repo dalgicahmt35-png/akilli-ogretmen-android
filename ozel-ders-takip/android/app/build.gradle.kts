@@ -3,7 +3,7 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
-val apiBaseUrl = providers.gradleProperty("API_BASE_URL").orElse("https://YOUR-WORKER.workers.dev/").get()
+val apiBaseUrl = providers.gradleProperty("API_BASE_URL").orElse("https://ozel-ders-takip-api.dalgic-ahmt-35.workers.dev/").get()
 android {
     namespace = "com.dalgicahmt.ozelders"
     compileSdk = 35
