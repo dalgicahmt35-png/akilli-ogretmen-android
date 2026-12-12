@@ -25,7 +25,7 @@ private enum class UserRole(val title: String, val subtitle: String, val apiRole
 private data class AppModule(val title: String, val description: String, val fields: List<String>)
 
 private val teacherModules = listOf(
-    AppModule("Öğrenciler ve veliler", "Öğrenci profilleri, sınıf/branş bilgisi, veli eşleştirme ve özel notlar.", listOf("Öğrenci adı", "E-posta", "Sınıf", "Veli e-postası")),
+    AppModule("Öğrenciler ve veliler", "Öğrenci profilleri, sınıf/branş bilgisi, veli eşleştirme ve özel notlar.", listOf("Öğrenci adı", "E-posta", "Sınıf", "Öğretim yılı", "Geçici şifre")),
     AppModule("Ders takvimi", "Haftalık/aylık ders planı, çevrim içi veya yüz yüze ders, erteleme ve telafi.", listOf("Ders başlığı", "Öğrenci", "Tarih ve saat", "Süre (dakika)", "Ders yeri veya bağlantı")),
     AppModule("Katılım ve ders notları", "Katıldı, gelmedi, geç kaldı veya mazeretli kaydı; işlenen konular.", listOf("Öğrenci", "Ders tarihi", "Katılım durumu", "İşlenen konu", "Öğretmen notu")),
     AppModule("Ödev ve dosya gönderimi", "PDF, Word ve fotoğraf ödevi; öğrenci çözümü ve öğretmen geri bildirimi.", listOf("Ödev başlığı", "Ders/konu", "Açıklama", "Son teslim tarihi", "Öğrenci veya grup")),
@@ -221,6 +221,9 @@ private fun ModuleDetail(module: AppModule, role: UserRole) {
     var values by remember(module.title) { mutableStateOf(module.fields.associateWith { "" }) }
     var note by remember { mutableStateOf("") }
     var saved by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var resultMessage by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 28.dp)) {
         item {
             Text(module.description, style = MaterialTheme.typography.bodyLarge)
@@ -240,11 +243,35 @@ private fun ModuleDetail(module: AppModule, role: UserRole) {
                 OutlinedTextField(note, { note = it; saved = false }, modifier = Modifier.fillMaxWidth(),
                     label = { Text("Ek not") }, minLines = 3)
             }
-            Button(onClick = { saved = true }, modifier = Modifier.fillMaxWidth()) {
-                Text(if (role == UserRole.TEACHER) "Taslağı kaydet" else "Gönder")
+            Button(onClick = {
+                if (module.title == "Öğrenciler ve veliler" && role == UserRole.TEACHER) {
+                    val grade = values["Sınıf"]?.toIntOrNull()
+                    val name = values["Öğrenci adı"].orEmpty()
+                    val email = values["E-posta"].orEmpty()
+                    val year = values["Öğretim yılı"].orEmpty()
+                    val tempPassword = values["Geçici şifre"].orEmpty()
+                    if (grade == null || grade !in 1..12 || name.isBlank() || email.isBlank() || year.isBlank() || tempPassword.length < 10) {
+                        resultMessage = "Ad, e-posta, 1-12 sınıfı, öğretim yılı ve en az 10 karakterli geçici şifre girin."
+                    } else {
+                        busy = true
+                        resultMessage = ""
+                        scope.launch {
+                            val result = ApiClient.createStudent(name, email, grade, year, tempPassword)
+                            busy = false
+                            resultMessage = result.message
+                            saved = result.ok
+                        }
+                    }
+                } else {
+                    saved = true
+                    resultMessage = "Bu modülün sunucu bağlantısı sonraki geliştirme adımında tamamlanacak."
+                }
+            }, modifier = Modifier.fillMaxWidth(), enabled = !busy) {
+                Text(if (busy) "Kaydediliyor..." else if (role == UserRole.TEACHER) "Kaydet" else "Gönder")
             }
-            if (saved) Text("Bu prototipte form örnek olarak alındı. Kalıcı kayıt için sunucu bağlantısı gereklidir.",
-                color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+            if (resultMessage.isNotBlank()) Text(resultMessage,
+                color = if (saved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall)
             if (module.title.contains("Yapay zekâ")) {
                 Text("Güvenlik kuralı: Üretilen sorular öğretmen onayına kadar öğrenciye gösterilmez.",
                     style = MaterialTheme.typography.bodySmall)
