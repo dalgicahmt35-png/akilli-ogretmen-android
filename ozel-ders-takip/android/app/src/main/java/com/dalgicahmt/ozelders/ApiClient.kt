@@ -52,6 +52,26 @@ object ApiClient {
         }
     }
 
+    suspend fun registerTeacher(name: String, email: String, password: String): ApiResult = withContext(Dispatchers.IO) {
+        try {
+            val payload = JSONObject().put("display_name", name.trim())
+                .put("email", email.trim()).put("password", password)
+            val request = Request.Builder().url(baseUrl + "api/v1/auth/register")
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+            client.newCall(request).execute().use { response ->
+                val data = runCatching { JSONObject(response.body?.string().orEmpty()) }.getOrNull()
+                if (!response.isSuccessful || data == null) {
+                    ApiResult(false, data?.optString("error")?.takeIf { it.isNotBlank() } ?: "Kayıt tamamlanamadı.")
+                } else {
+                    accessToken = data.optString("token")
+                    ApiResult(accessToken?.isNotBlank() == true, "Öğretmen hesabı oluşturuldu.", "teacher")
+                }
+            }
+        } catch (e: Exception) {
+            ApiResult(false, "Sunucuya bağlanılamadı. Sunucu adresini kontrol edin.")
+        }
+    }
+
     suspend fun get(path: String): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val token = accessToken ?: error("Oturum açılmamış.")
