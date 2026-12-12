@@ -268,6 +268,45 @@ export default {
       ]);
       response=json({id:sid,email,display_name:name,role:"student",grade_level:grade,academic_year:year},201);
     }
+    else if(path.startsWith("/api/v1/students/") && path.endsWith("/guardians") && request.method==="POST" && u.role==="teacher") {
+      const sid=path.split("/")[4], b=await body(request); if(!b) return err("Geçersiz istek gövdesi");
+      if(!await teacherOwnsStudent(env,u.id,sid)) return err("Öğrenci erişimi yok.",403);
+      const email=cleanText(b.email,190).toLowerCase(), name=cleanText(b.display_name,100), password=typeof b.temporary_password==="string"?b.temporary_password:"";
+      if(!/^\S+@\S+\.\S+$/.test(email)||name.length<2||password.length<10) return err("Veli e-postası, adı ve en az 10 karakterli geçici parola gerekli.");
+      let parent=await env.DB.prepare("SELECT id FROM users WHERE email=? AND role='parent'").bind(email).first<{id:string}>();
+      let pid=parent?.id;
+      if(!pid) {
+       if(await env.DB.prepare("SELECT 1 FROM users WHERE email=?").bind(email).first()) return err("E-posta başka bir hesap türünde kullanılıyor.",409);
+       pid=id(); const salt=crypto.getRandomValues(new Uint8Array(16)), hash=await passwordHash(password,salt);
+       await env.DB.prepare("INSERT INTO users(id,email,display_name,role,password_salt,password_hash) VALUES(?,?,?,'parent',?,?)").bind(pid,email,name,b64u(salt),hash).run();
+      }
+      await env.DB.prepare("INSERT INTO guardian_student(guardian_user_id,student_user_id,relationship,consent_status) VALUES(?,?,?,'pending') ON CONFLICT(guardian_user_id,student_user_id) DO NOTHING")
+       .bind(pid,sid,cleanText(b.relationship,40)||"Veli").run();
+      response=json({guardian_id:pid,email,consent_status:"pending",message:"Veli hesabı oluşturuldu. Veli ilk girişinden sonra onayı tamamlamalıdır."},201);
+    }
+    else if(path==="/api/v1/guardian/consent" && request.method==="POST" && u.role==="parent") {
+      const b=await body(request); if(!b) return err("Geçersiz istek gövdesi");
+      const sid=cleanText(b.student_id,64), status=b.granted===true?"granted":"withdrawn";
+      const link=await env.DB.prepare("SELECT 1 FROM guardian_student WHERE guardian_user_id=? AND student_user_id=?").bind(u.id,sid).first();
+      if(!link) return err("Veli-öğrenci bağlantısı bulunamadı.",403);
+      await env.DB.prepare("UPDATE guardian_student SET consent_status=? WHERE guardian_user_id=? AND student_user_id=?").bind(status,u.id,sid).run();
+      await env.DB.prepare("INSERT INTO consent_records(id,guardian_id,student_id,consent_type,status,policy_version) VALUES(?,?,?,?,?,?)")
+       .bind(id(),u.id,sid,"education_data_access",status,cleanText(b.policy_version,30)||"v1").run();
+      response=json({consent_status:status});
+    }
+    else if(path==="/api/v1/children" && request.method==="GET" && u.role==="parent") {
+      const rows=await env.DB.prepare("SELECT u.id,u.display_name,sp.grade_level,sp.academic_year,gs.consent_status FROM guardian_student gs JOIN users u ON u.id=gs.student_user_id LEFT JOIN student_profiles sp ON sp.user_id=u.id WHERE gs.guardian_user_id=?").bind(u.id).all();
+      response=json(rows.results);
+    }
+    else if(path.startsWith("/api/v1/assignments/") && path.endsWith("/files") && request.method==="POST" && u.role==="teacher") {
+      const aid=path.split("/")[4], b=await body(request); if(!b) return err("Geçersiz istek gövdesi");
+      const fileId=cleanText(b.file_id,64);
+      const assignment=await env.DB.prepare("SELECT id FROM assignments WHERE id=? AND teacher_id=?").bind(aid,u.id).first();
+      const file=await env.DB.prepare("SELECT id FROM file_assets WHERE id=? AND owner_id=? AND purpose='assignment'").bind(fileId,u.id).first();
+      if(!assignment||!file) return err("Ödev veya dosya bulunamadı.",403);
+      await env.DB.prepare("INSERT OR IGNORE INTO assignment_files(assignment_id,file_id) VALUES(?,?)").bind(aid,fileId).run();
+      response=json({attached:true},201);
+    }
     else if(path==="/api/v1/lessons" && request.method==="GET") {
       const studentId=url.searchParams.get("student_id");
       if(u.role==="teacher") {
@@ -360,6 +399,14 @@ export default {
       if(!permitted && u.role==="teacher") {
        permitted=!!await env.DB.prepare("SELECT 1 FROM submissions s JOIN assignments a ON a.id=s.assignment_id WHERE s.file_id=? AND a.teacher_id=? UNION SELECT 1 FROM assignment_files af JOIN assignments a ON a.id=af.assignment_id WHERE af.file_id=? AND a.teacher_id=?")
         .bind(fid,u.id,fid,u.id).first();
+      }
+      if(!permitted && u.role==="student") {
+       permitted=!!await env.DB.prepare("SELECT 1 FROM assignment_files af JOIN assignment_recipients ar ON ar.assignment_id=af.assignment_id WHERE af.file_id=? AND ar.student_id=?")
+        .bind(fid,u.id).first();
+      }
+      if(!permitted && u.role==="parent") {
+       permitted=!!await env.DB.prepare("SELECT 1 FROM assignment_files af JOIN assignment_recipients ar ON ar.assignment_id=af.assignment_id JOIN guardian_student gs ON gs.student_user_id=ar.student_id WHERE af.file_id=? AND gs.guardian_user_id=? AND gs.consent_status='granted'")
+        .bind(fid,u.id).first();
       }
       if(!permitted) return err("Dosyaya erişim yetkiniz yok.",403);
       const object=await env.FILES.get(file.storage_key); if(!object) return err("Dosya içeriği bulunamadı.",404);
