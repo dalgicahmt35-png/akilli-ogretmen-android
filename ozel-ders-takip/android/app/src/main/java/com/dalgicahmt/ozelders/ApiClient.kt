@@ -106,6 +106,21 @@ object ApiClient {
         } catch (e: Exception) { ApiResult(false, "Sunucuya bağlanılamadı.") }
     }
 
+    suspend fun updateGuardianConsent(studentId: String, granted: Boolean): ApiResult = withContext(Dispatchers.IO) {
+        try {
+            val token = accessToken ?: return@withContext ApiResult(false, "Önce veli girişi yapın.")
+            val payload = JSONObject().put("student_id", studentId).put("granted", granted).put("policy_version", "v1")
+            val request = Request.Builder().url(baseUrl + "api/v1/guardian/consent")
+                .header("Authorization", "Bearer $token")
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+            client.newCall(request).execute().use { response ->
+                val data = runCatching { JSONObject(response.body?.string().orEmpty()) }.getOrNull()
+                if (!response.isSuccessful || data == null) ApiResult(false, data?.optString("error") ?: "Onay kaydedilemedi.")
+                else ApiResult(true, if (granted) "Veli onayı kaydedildi." else "Erişim onayı geri çekildi.")
+            }
+        } catch (e: Exception) { ApiResult(false, "Sunucuya bağlanılamadı.") }
+    }
+
     suspend fun get(path: String): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val token = accessToken ?: error("Oturum açılmamış.")
