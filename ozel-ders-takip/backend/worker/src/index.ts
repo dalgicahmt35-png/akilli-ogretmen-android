@@ -109,6 +109,60 @@ export default {
     if(!session) return err("Oturum gerekli veya süresi dolmuş.",401);
     const u=session.user;
     if(path==="/api/v1/me" && request.method==="GET") response=json({id:u.id,email:u.email,display_name:u.display_name,role:u.role});
+    else if(path==="/api/v1/subjects" && request.method==="GET") {
+      const rows=await env.DB.prepare("SELECT id,name FROM subjects ORDER BY name").all(); response=json(rows.results);
+    }
+    else if(path==="/api/v1/attendance" && request.method==="POST" && u.role==="teacher") {
+      const b=await body(request); if(!b) return err("Geçersiz istek gövdesi");
+      const lessonId=cleanText(b.lesson_id,64), status=cleanText(b.status,20);
+      const lesson=await env.DB.prepare("SELECT student_id FROM lesson_sessions WHERE id=? AND teacher_id=?").bind(lessonId,u.id).first<{student_id:string}>();
+      if(!lesson) return err("Ders bulunamadı veya erişim yok.",403);
+      if(!["present","absent","late","excused"].includes(status)) return err("Katılım durumu geçersiz.");
+      const aid=id();
+      await env.DB.prepare("INSERT INTO attendance(id,lesson_id,student_id,status,note) VALUES(?,?,?,?,?) ON CONFLICT(lesson_id,student_id) DO UPDATE SET status=excluded.status,note=excluded.note,recorded_at=CURRENT_TIMESTAMP")
+       .bind(aid,lessonId,lesson.student_id,status,cleanText(b.note,500)).run();
+      response=json({saved:true},201);
+    }
+    else if(path==="/api/v1/submissions" && request.method==="POST" && u.role==="student") {
+      const b=await body(request); if(!b) return err("Geçersiz istek gövdesi");
+      const assignmentId=cleanText(b.assignment_id,64), fileId=cleanText(b.file_id,64);
+      const assignment=await env.DB.prepare("SELECT a.id,a.allow_resubmission FROM assignments a JOIN assignment_recipients r ON r.assignment_id=a.id WHERE a.id=? AND r.student_id=? AND a.status='published'")
+       .bind(assignmentId,u.id).first<{id:string;allow_resubmission:number}>();
+      const file=await env.DB.prepare("SELECT id FROM file_assets WHERE id=? AND owner_id=? AND purpose='submission'").bind(fileId,u.id).first();
+      if(!assignment||!file) return err("Ödev veya teslim dosyası bulunamadı.",403);
+      if(!assignment.allow_resubmission && await env.DB.prepare("SELECT 1 FROM submissions WHERE assignment_id=? AND student_id=?").bind(assignmentId,u.id).first()) return err("Bu ödev için yeniden teslim kapalı.",409);
+      const sid=id();
+      await env.DB.prepare("INSERT INTO submissions(id,assignment_id,student_id,file_id) VALUES(?,?,?,?)").bind(sid,assignmentId,u.id,fileId).run();
+      response=json({id:sid,status:"submitted"},201);
+    }
+    else if(path==="/api/v1/submissions" && request.method==="GET" && u.role==="teacher") {
+      const rows=await env.DB.prepare("SELECT s.*,a.title,u.display_name student_name FROM submissions s JOIN assignments a ON a.id=s.assignment_id JOIN users u ON u.id=s.student_id WHERE a.teacher_id=? ORDER BY s.submitted_at DESC LIMIT 200")
+       .bind(u.id).all(); response=json(rows.results);
+    }
+    else if(path.startsWith("/api/v1/submissions/") && path.endsWith("/review") && request.method==="PATCH" && u.role==="teacher") {
+      const submissionId=path.split("/")[4], b=await body(request); if(!b) return err("Geçersiz istek gövdesi");
+      const status=cleanText(b.status,30), score=b.score===undefined?null:Number(b.score);
+      if(!["reviewing","revision_requested","completed"].includes(status)|| (score!==null && (!Number.isFinite(score)||score<0||score>100))) return err("Değerlendirme bilgisi geçersiz.");
+      const result=await env.DB.prepare("UPDATE submissions SET status=?,score=?,teacher_feedback=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=? AND assignment_id IN (SELECT id FROM assignments WHERE teacher_id=?)")
+       .bind(status,score,cleanText(b.teacher_feedback,3000),submissionId,u.id).run();
+      if(!result.meta.changes) return err("Teslim bulunamadı veya erişim yok.",404);
+      response=json({updated:true});
+    }
+    else if(path==="/api/v1/resources" && request.method==="POST" && u.role==="teacher") {
+      const b=await body(request); if(!b) return err("Geçersiz istek gövdesi");
+      const fileId=cleanText(b.file_id,64), title=cleanText(b.title,150), subject=cleanText(b.subject_id,64), topic=cleanText(b.topic,150);
+      const file=await env.DB.prepare("SELECT id FROM file_assets WHERE id=? AND owner_id=? AND purpose='resource'").bind(fileId,u.id).first();
+      if(!file||!title||!subject||!topic) return err("Kaynak bilgileri veya dosya geçersiz.");
+      const rid=id(); await env.DB.prepare("INSERT INTO resources(id,teacher_id,subject_id,topic,title,file_id) VALUES(?,?,?,?,?,?)")
+       .bind(rid,u.id,subject,topic,title,fileId).run(); response=json({id:rid,approval_status:"approved"},201);
+    }
+    else if(path==="/api/v1/resources" && request.method==="GET") {
+      if(u.role==="teacher") {
+       const rows=await env.DB.prepare("SELECT * FROM resources WHERE teacher_id=? ORDER BY created_at DESC").bind(u.id).all(); response=json(rows.results);
+      } else if(u.role==="student") {
+       const rows=await env.DB.prepare("SELECT r.* FROM resources r JOIN teacher_students ts ON ts.teacher_user_id=r.teacher_id WHERE ts.student_user_id=? AND ts.status='active' AND r.approval_status='approved'").bind(u.id).all(); response=json(rows.results);
+      } else response=json([]);
+    }
     else if(path==="/api/v1/students" && request.method==="GET" && u.role==="teacher") {
       const rows=await env.DB.prepare("SELECT u.id,u.email,u.display_name,sp.grade_level,sp.academic_year,ts.start_date FROM teacher_students ts JOIN users u ON u.id=ts.student_user_id LEFT JOIN student_profiles sp ON sp.user_id=u.id WHERE ts.teacher_user_id=? AND ts.status='active' ORDER BY u.display_name")
         .bind(u.id).all(); response=json(rows.results);
